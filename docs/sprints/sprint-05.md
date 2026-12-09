@@ -1,6 +1,6 @@
 ---
 sprint: 5
-status: in_progress
+status: pass
 attempt: 1
 max_attempts: 3
 ---
@@ -47,3 +47,24 @@ max_attempts: 3
   - 音声対話の吹き出し番号（`#N`）はユーザー側・AI側を通した連番。履歴の「発言数」はユーザー側＋AI側の吹き出し数。
   - 「AI同士の音声議論」（Sprint 6）モードはスコープ外のため未実装（モード切替は現状2択）。
 - アプリの起動方法: ビルド不要。`D:\dev\conversation_api\index.html` をブラウザで直接開く（`file://`）、または `D:\dev\conversation_api` で `python -m http.server 8000` を実行して `http://localhost:8000/` を開く。音声デモは、音声用キー未設定のまま「利用モード」で「音声対話」を選び「音声対話を開始」を押す。実接続の検証は、設定で音声用キーを保存し、デモモードのチェックを外す（`page.route` での傍受と `getUserMedia` のスタブで検証可能）。実マイクを使う場合は HTTPS または localhost で開く。
+
+### 評価結果 (Attempt 1) — 2026-12-10
+- 総合判定: PASS
+- 検証方法: python -m http.server で配信し Playwright で操作。実APIは page.route でモック、getUserMedia はスタブ、擬似イベントは injectEvent("main", …)。
+- 基準1（モード切替・音声UI・既定の声 marin・13種）: PASS
+- 基準2（音声用キー・モデルの保存/保持/削除）: PASS
+- 基準3（音声デモ/APIモード表示）: PASS
+- 基準4（デモ開始: 接続中→会話中、交互の吹き出し、外部リクエスト・getUserMedia 0）: PASS
+- 基準5（デモ終了: 終了処理中→未接続、以後増えない）: PASS
+- 基準6（履歴保存・再表示・エクスポート、キー非含有）: PASS
+- 基準7（delta 連結・話者切替で新吹き出し）: PASS
+- 基準8（1500ms 閾値）: PASS — 1499ms 連結 / 1500ms 新規
+- 基準9（実接続リクエスト: URL・ヘッダー・model/instructions/voice/transport/SDP）: PASS
+- 基準10（401/429/5xx/ネットワークエラー）: PASS
+- 基準11（不正SDP・transport.sdp 欠落）: PASS
+- 基準12（マイク拒否・キー未設定でリクエストなし）: PASS
+- 基準13（error / session.closed 注入）: PASS
+- 基準14（ミュート表示切替）: PASS — 実データチャネル送信は generator のループバック検証に依拠
+- 基準15（Sprint 1〜4 回帰・375px）: PASS
+- FAILの詳細: なし
+- 所見（不合格要因ではない）: テキスト用キー未設定時、設定のデモトグルが見た目ONでも音声用キーだけ設定すると実接続になり、見た目と挙動が食い違う。
