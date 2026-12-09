@@ -2919,9 +2919,14 @@
     };
     if (ds.first === key) {
       // 最初の話者のセッションにのみ、議論の口火を切らせる初期メッセージを渡す
+      // GPT-Live の session.input は {type:'message', role, content:[{type:'input_text', text}]} 形式（developer で口火の指示を渡す）
       body.input = [{
-        role: 'user',
-        content: '議論を始めましょう。テーマは『' + ds.theme + '』です。' + ds.snapshot[keyIdx(key)].name + 'さんから、最初の主張を述べて口火を切ってください。'
+        type: 'message',
+        role: 'developer',
+        content: [{
+          type: 'input_text',
+          text: '議論を始めましょう。テーマは『' + ds.theme + '』です。' + ds.snapshot[keyIdx(key)].name + 'さんから、相手の発言を待たずに今すぐ最初の主張を声に出して述べ、口火を切ってください。'
+        }]
       }];
     }
     return body;
@@ -2968,17 +2973,58 @@
         ? '議論中（音声デモ）。擬似的な文字起こしを表示しています。'
         : '議論中。スピーカーから2人の声が聞こえます。');
       if (duel.demo && !duel.injected) scheduleDuelDemo(duel.runId);
+      if (!duel.demo) kickoffDuel(duel.runId);
     }
     updateDuelUi();
   }
 
+  // ---- 実接続: 最初の話者に話し始めるよう促す ----
+  // GPT-Live は開始時の指示だけでは自分から話すとは限らない（公式ドキュメント）。
+  // 両セッションが会話中になったら session.instructions.append で口火を促し、
+  // しばらく発話（output_transcript）が無ければもう一度だけ促す。
+  function sendDuel(key, obj) {
+    var dc = duel.sess[key] && duel.sess[key].dc;
+    if (dc && dc.readyState === 'open') {
+      try { dc.send(JSON.stringify(obj)); return true; } catch (e) { /* 無視 */ }
+    }
+    return false;
+  }
+
+  function nudgeFirstSpeaker() {
+    var ds = duel.session;
+    if (!ds) return false;
+    var me = ds.snapshot[keyIdx(ds.first)];
+    return sendDuel(ds.first, {
+      type: 'session.instructions.append',
+      delegation_id: null,
+      content: '今すぐ話し始めてください。相手の発言を待たずに、テーマ『' + ds.theme + '』について' +
+        me.name + 'としての最初の主張を2〜3文で声に出して述べてください。'
+    });
+  }
+
+  function kickoffDuel(runId) {
+    nudgeFirstSpeaker();
+    duel.scriptTimers.push(setTimeout(function () {
+      if (!isDuelAlive(runId) || duel.phase !== 'live' || duel.gotSpeech) return;
+      nudgeFirstSpeaker();
+      setDuelStatus('議論中。AIの発話を待っています…（もう一度、話し始めるよう促しました）');
+    }, 8000));
+    duel.scriptTimers.push(setTimeout(function () {
+      if (!isDuelAlive(runId) || duel.phase !== 'live' || duel.gotSpeech) return;
+      setDuelStatus('議論中ですが、AIがまだ話し始めていません。ブラウザの音声がミュートされていないか確認し、' +
+        '解決しない場合は停止して再度お試しください（詳細はブラウザの開発者ツールのコンソールに出力しています）。');
+    }, 20000));
+  }
+
   function handleDuelEvent(key, ev) {
     if (!duel.active || !ev || typeof ev !== 'object') return;
+    if (!duel.demo) { try { console.debug('[AI Talk Arena] セッション' + key + ' event:', ev.type, ev); } catch (e) { /* 無視 */ } }
     switch (ev.type) {
       case 'session.started':
         setDuelSessionLive(key);
         break;
       case 'session.output_transcript.delta':
+        duel.gotSpeech = true;
         addDuelTranscript(key, ev);
         break;
       case 'session.input_transcript.delta':
@@ -3057,6 +3103,7 @@
         var pr = audio.play ? audio.play() : null;
         if (pr && pr.catch) pr.catch(function () { /* 自動再生の制限は無視 */ });
         try {
+          if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
           var src = ctx.createMediaStreamSource(st);
           src.connect(inDest[otherKey(key)]);
           src.connect(ctx.destination);
@@ -3189,6 +3236,7 @@
     duel.demo = demo;
     duel.runId += 1;
     duel.injected = false;
+    duel.gotSpeech = false;
     duel.endReason = '';
     duel.cur = null;
     duel.session = ds;
