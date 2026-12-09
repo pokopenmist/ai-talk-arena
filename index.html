@@ -243,6 +243,32 @@
   .history-item .history-del { padding: 6px 12px; align-self: center; }
   .history-empty { color: var(--muted); font-size: 0.9rem; margin-top: 10px; }
   .history-empty[hidden] { display: none; }
+  [hidden] { display: none !important; }
+  .app-mode { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+  .app-mode label.mode-opt {
+    display: inline-flex; align-items: center; gap: 6px; margin: 0;
+    padding: 6px 14px; border: 1px solid var(--border); border-radius: 999px; background: #fff; cursor: pointer;
+  }
+  .app-mode label.mode-opt input { width: auto; margin: 0; }
+  .app-mode label.mode-opt.on { border-color: var(--accent); background: #edf2ff; color: var(--accent); }
+  .voice-box { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: #f8f9fc; }
+  .voice-badge {
+    display: inline-block; background: #fff4e6; color: #d9480f; border: 1px solid #ffa94d;
+    border-radius: 999px; padding: 2px 12px; font-weight: bold; font-size: 0.88rem;
+  }
+  .voice-badge.api { background: #ebfbee; color: #2b8a3e; border-color: #8ce99a; }
+  .voice-badge.warn { background: #fff5f5; color: var(--danger); border-color: #ffa8a8; }
+  .voice-conn-row { margin-top: 12px; font-size: 0.92rem; }
+  #voice-conn { padding: 1px 10px; border-radius: 999px; background: #e9ecef; }
+  #voice-conn[data-phase="connecting"], #voice-conn[data-phase="closing"] { background: #fff3bf; }
+  #voice-conn[data-phase="live"] { background: #d3f9d8; color: #2b8a3e; }
+  .mute-state { color: var(--danger); font-weight: bold; margin-left: 8px; }
+  .bubble.user { --c: #0c8599; background: #f3fafb; }
+  .settings-sep { margin: 18px 0 0; padding-top: 10px; border-top: 1px dashed var(--border); font-size: 0.98rem; }
+  .h-type {
+    display: inline-block; margin-right: 6px; padding: 0 8px; border-radius: 999px; font-size: 0.75rem;
+    background: #e3fafc; color: #0b7285; border: 1px solid #99e9f2; vertical-align: middle;
+  }
   @media (max-width: 760px) {
     header.app-header { padding: 10px 12px; }
     header.app-header .sub { flex-basis: 100%; }
@@ -290,17 +316,30 @@
       <div class="hint">「ベースURL/chat/completions」にリクエストします。</div>
     </div>
 
+    <h3 class="settings-sep">音声設定（GPT-Live）</h3>
+    <label for="voice-api-key">音声用 OpenAI APIキー</label>
+    <div class="key-row">
+      <input type="password" id="voice-api-key" placeholder="音声用のOpenAI APIキーを入力" autocomplete="new-password" spellcheck="false">
+      <button type="button" id="toggle-voice-key" class="secondary" aria-pressed="false">表示</button>
+    </div>
+    <div class="hint">音声機能（GPT-Live）専用のキーです。上のテキスト会話のプロバイダ（Anthropic 等）とは独立して保存されます。</div>
+
+    <label for="voice-model">音声モデル</label>
+    <input type="text" id="voice-model" placeholder="例: gpt-live-1.1" autocomplete="off" spellcheck="false">
+    <div class="hint">既定値は gpt-live-1.1 です。料金の目安は約 $0.05/分（アクティブ時）です。</div>
+
     <div class="check-row">
       <input type="checkbox" id="demo-toggle">
       <label for="demo-toggle" style="margin:0;">デモモード（APIを呼び出さずダミー応答で動作）</label>
     </div>
-    <div class="hint">チェックを外すと、設定したAPIキーで実際にAPIを呼び出します。未設定のままにすると、APIキーが無い間は自動でデモモードになります。</div>
+    <div class="hint">チェックを外すと、設定したAPIキーで実際にAPIを呼び出します。未設定のままにすると、APIキーが無い間は自動でデモモードになります。音声機能は、音声用キーが未設定、またはデモモードがONのとき「音声デモモード」（API・マイクを使わない擬似動作）になります。</div>
 
     <div class="notice-box">キーはこのブラウザ内にのみ保存されます（ブラウザのローカルストレージ）。共有PCでは使用後に「APIキーを削除」してください。</div>
 
     <div class="buttons">
       <button type="button" id="save-settings">保存</button>
       <button type="button" id="delete-key" class="danger">APIキーを削除</button>
+      <button type="button" id="delete-voice-key" class="danger">音声用キーを削除</button>
       <button type="button" id="close-settings" class="secondary">閉じる</button>
     </div>
     <div class="ok-msg" id="settings-msg" role="status"></div>
@@ -311,9 +350,38 @@
   <section class="panel" aria-label="会話の設定">
     <h2>会話の設定</h2>
 
+    <div class="app-mode" role="radiogroup" aria-label="利用モード">
+      <label class="mode-opt on" id="app-mode-text-label"><input type="radio" name="app-mode" id="app-mode-text" value="text" checked>テキスト会話</label>
+      <label class="mode-opt" id="app-mode-voice-label"><input type="radio" name="app-mode" id="app-mode-voice" value="voice">音声対話</label>
+    </div>
+
     <label for="theme">テーマ</label>
     <input type="text" id="theme" placeholder="例: 人工知能は人間の仕事を奪うか" autocomplete="off">
+    <div class="hint" id="theme-hint-voice" hidden>音声対話ではテーマは任意です。入力するとAIへの指示に含まれます。</div>
 
+    <div id="voice-controls" class="voice-box" hidden>
+      <span class="voice-badge" id="voice-badge">音声デモモード（APIもマイクも使いません）</span>
+
+      <label for="voice-partner">相手の参加者</label>
+      <select id="voice-partner"></select>
+      <div class="hint">下の「参加者」で設定した名前・性格/立場で、GPT-Live が声で応答します。</div>
+
+      <label for="voice-voice">声</label>
+      <select id="voice-voice"></select>
+
+      <div class="voice-conn-row">接続状態: <strong id="voice-conn" data-phase="idle">未接続</strong><span class="mute-state" id="voice-mute-state" hidden>マイクはミュート中です</span></div>
+
+      <div class="buttons">
+        <button type="button" id="voice-start">音声対話を開始</button>
+        <button type="button" id="voice-end" class="secondary" disabled>終了</button>
+        <button type="button" id="voice-mute" class="secondary" disabled aria-pressed="false">マイクをミュート</button>
+      </div>
+      <div class="error" id="voice-error" role="alert" hidden></div>
+      <div class="status" id="voice-status" role="status"></div>
+      <div class="hint">実接続では、ブラウザのマイク許可が必要です。料金の目安は約 $0.05/分です。</div>
+    </div>
+
+    <div id="text-top">
     <label for="max-turns">最大ターン数</label>
     <input type="number" id="max-turns" value="6" min="1" max="50" step="1" inputmode="numeric">
     <div class="hint">1〜50の整数（既定値 6）</div>
@@ -334,6 +402,7 @@
     <label id="preset-label">プリセット</label>
     <div class="preset-row" id="presets" role="group" aria-labelledby="preset-label"></div>
     <div class="hint">クリックするとテーマ・会話モード・参加者がまとめて入力されます。</div>
+    </div>
 
     <h2 style="margin-top:18px;">参加者</h2>
     <div id="participants"></div>
@@ -342,6 +411,7 @@
     </div>
     <div class="hint" id="participant-hint">参加者は2〜4人です。</div>
 
+    <div id="text-bottom">
     <div class="buttons">
       <button type="button" id="start-btn">開始</button>
       <button type="button" id="stop-btn" class="secondary" disabled>停止</button>
@@ -359,6 +429,7 @@
         <button type="button" id="moderator-send" disabled>送信</button>
       </div>
       <div class="hint">「一時停止」中に送信すると、司会者の発言として会話に挿入され、再開後の発言に反映されます（ターン数には含まれません）。</div>
+    </div>
     </div>
   </section>
 
@@ -489,7 +560,30 @@
     exportMsg: document.getElementById('export-msg'),
     historyList: document.getElementById('history-list'),
     historyEmpty: document.getElementById('history-empty'),
-    historyClear: document.getElementById('history-clear')
+    historyClear: document.getElementById('history-clear'),
+    // 音声機能
+    appModeText: document.getElementById('app-mode-text'),
+    appModeVoice: document.getElementById('app-mode-voice'),
+    appModeTextLabel: document.getElementById('app-mode-text-label'),
+    appModeVoiceLabel: document.getElementById('app-mode-voice-label'),
+    textTop: document.getElementById('text-top'),
+    textBottom: document.getElementById('text-bottom'),
+    themeHintVoice: document.getElementById('theme-hint-voice'),
+    voiceControls: document.getElementById('voice-controls'),
+    voiceBadge: document.getElementById('voice-badge'),
+    voicePartner: document.getElementById('voice-partner'),
+    voiceVoice: document.getElementById('voice-voice'),
+    voiceConn: document.getElementById('voice-conn'),
+    voiceMuteState: document.getElementById('voice-mute-state'),
+    voiceStart: document.getElementById('voice-start'),
+    voiceEnd: document.getElementById('voice-end'),
+    voiceMute: document.getElementById('voice-mute'),
+    voiceError: document.getElementById('voice-error'),
+    voiceStatus: document.getElementById('voice-status'),
+    voiceApiKey: document.getElementById('voice-api-key'),
+    toggleVoiceKey: document.getElementById('toggle-voice-key'),
+    voiceModel: document.getElementById('voice-model'),
+    deleteVoiceKey: document.getElementById('delete-voice-key')
   };
 
   var state = {
@@ -500,6 +594,28 @@
     runId: 0, timer: null, thinkingEl: null, abort: null, session: null
   };
 
+  // ---- 音声機能の状態 ----
+  var app = { mode: 'text' }; // 'text'（テキスト会話）/ 'voice'（音声対話）
+  var VOICE_NAMES = ['marin', 'pearl', 'quartz', 'ripple', 'halo', 'vesper', 'willow', 'stone', 'gleam', 'meridian', 'beacon', 'delta', 'cinder'];
+  var DEFAULT_VOICE = 'marin';
+  var DEFAULT_VOICE_MODEL = 'gpt-live-1.1';
+  var VOICE_SESSIONS_URL = 'https://api.openai.com/v1/live/sessions';
+  var USER_LABEL = 'あなた';
+  var USER_COLOR = '#0c8599';
+  var BUBBLE_GAP_MS = 1500; // 同じ話者でも、この時間以上空いたら新しい吹き出しにする
+  var voice = {
+    active: false,     // セッション稼働中（接続中・会話中・終了処理中を含む）
+    phase: 'idle',     // idle / connecting / live / closing
+    demo: false, runId: 0, muted: false, injected: false,
+    session: null,     // 履歴・エクスポート用のセッション（state.session と同じオブジェクト）
+    cur: null,         // 現在の吹き出し { role, el, entry, endMs }
+    pc: null, dc: null, stream: null, audioEl: null, abort: null,
+    scriptTimers: [], startTimer: null, closeTimer: null, connTimer: null
+  };
+
+  // 実行中（テキスト会話または音声セッション）かどうか
+  function isBusy() { return state.running || voice.active; }
+
   // ---- API接続設定（ブラウザ内ストレージに保存） ----
   var PROVIDERS = {
     anthropic: { label: 'Anthropic', model: 'claude-sonnet-5-5', baseUrl: '' },
@@ -509,7 +625,8 @@
   var memoryStore = null; // localStorage が使えない環境用のフォールバック
 
   function defaultSettings() {
-    return { provider: 'anthropic', apiKey: '', model: PROVIDERS.anthropic.model, baseUrl: PROVIDERS.openai.baseUrl, demo: null };
+    return { provider: 'anthropic', apiKey: '', model: PROVIDERS.anthropic.model, baseUrl: PROVIDERS.openai.baseUrl, demo: null,
+             voiceKey: '', voiceModel: DEFAULT_VOICE_MODEL, voice: DEFAULT_VOICE };
   }
 
   function loadSettings() {
@@ -525,6 +642,9 @@
           if (typeof o.model === 'string' && o.model) s.model = o.model;
           if (typeof o.baseUrl === 'string' && o.baseUrl) s.baseUrl = o.baseUrl;
           if (o.demo === true || o.demo === false) s.demo = o.demo;
+          if (typeof o.voiceKey === 'string') s.voiceKey = o.voiceKey;
+          if (typeof o.voiceModel === 'string' && o.voiceModel) s.voiceModel = o.voiceModel;
+          if (VOICE_NAMES.indexOf(o.voice) >= 0) s.voice = o.voice;
         }
       } catch (e) { /* 壊れたデータは無視して既定値を使う */ }
     }
@@ -543,10 +663,36 @@
     return !s.apiKey;
   }
 
+  // 音声機能: demo が未指定(null)の場合は、音声用キーが無ければ自動で音声デモモード
+  function isVoiceDemo(s) {
+    if (s.demo === true) return true;
+    if (s.demo === false) return false;
+    return !s.voiceKey;
+  }
+
+  function voiceBadgeInfo() {
+    var s = loadSettings();
+    if (isVoiceDemo(s)) return { text: '音声デモモード（APIもマイクも使いません）', cls: '' };
+    if (!s.voiceKey) return { text: '音声APIモード（音声用キー未設定）', cls: 'warn' };
+    return { text: '音声APIモード: GPT-Live / ' + s.voiceModel, cls: 'api' };
+  }
+
+  function updateVoiceBadge() {
+    var info = voiceBadgeInfo();
+    els.voiceBadge.textContent = info.text;
+    els.voiceBadge.classList.remove('api', 'warn');
+    if (info.cls) els.voiceBadge.classList.add(info.cls);
+  }
+
   function updateBadge() {
     var s = loadSettings();
     els.badge.classList.remove('api', 'warn');
-    if (isDemo(s)) {
+    updateVoiceBadge();
+    if (app.mode === 'voice') {
+      var info = voiceBadgeInfo();
+      els.badge.textContent = info.text;
+      if (info.cls) els.badge.classList.add(info.cls);
+    } else if (isDemo(s)) {
       els.badge.textContent = 'デモモード（APIは呼び出しません）';
     } else if (!s.apiKey) {
       els.badge.textContent = 'APIモード（APIキー未設定）';
@@ -567,6 +713,8 @@
     els.apiKey.value = s.apiKey;
     els.model.value = s.model;
     els.baseUrl.value = s.baseUrl;
+    els.voiceApiKey.value = s.voiceKey;
+    els.voiceModel.value = s.voiceModel;
     els.demoToggle.checked = isDemo(s);
     updateBaseUrlVisibility();
   }
@@ -575,6 +723,7 @@
 
   function setSettingsEditable(editable) {
     [els.provider, els.apiKey, els.toggleKey, els.model, els.baseUrl, els.demoToggle,
+     els.voiceApiKey, els.toggleVoiceKey, els.voiceModel, els.deleteVoiceKey,
      els.saveSettings, els.deleteKey].forEach(function (el) { el.disabled = !editable; });
   }
 
@@ -623,10 +772,29 @@
     s.apiKey = els.apiKey.value.trim();
     s.model = els.model.value.trim() || PROVIDERS[provider].model;
     s.baseUrl = els.baseUrl.value.trim() || PROVIDERS.openai.baseUrl;
+    s.voiceKey = els.voiceApiKey.value.trim();
+    s.voiceModel = els.voiceModel.value.trim() || DEFAULT_VOICE_MODEL;
     persistSettings(s);
     fillSettingsForm();
     updateBadge();
     setSettingsMsg('設定を保存しました');
+  });
+
+  els.toggleVoiceKey.addEventListener('click', function () {
+    var show = els.voiceApiKey.type === 'password';
+    els.voiceApiKey.type = show ? 'text' : 'password';
+    els.toggleVoiceKey.textContent = show ? '隠す' : '表示';
+    els.toggleVoiceKey.setAttribute('aria-pressed', show ? 'true' : 'false');
+  });
+
+  els.deleteVoiceKey.addEventListener('click', function () {
+    var s = loadSettings();
+    s.voiceKey = '';
+    s.demo = null; // 音声用キー削除後は自動で音声デモモードに戻す
+    persistSettings(s);
+    fillSettingsForm();
+    updateBadge();
+    setSettingsMsg('音声用キーを削除しました（音声デモモードに戻りました）');
   });
 
   els.deleteKey.addEventListener('click', function () {
@@ -670,7 +838,7 @@
       nameInput.id = 'p-name-' + i;
       nameInput.className = 'p-name';
       nameInput.value = p.name;
-      nameInput.addEventListener('input', function () { p.name = nameInput.value; persistConv(); });
+      nameInput.addEventListener('input', function () { p.name = nameInput.value; persistConv(); refreshPartnerSelect(); });
 
       var delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -766,6 +934,7 @@
       box.appendChild(stanceRow);
       els.participants.appendChild(box);
     });
+    refreshPartnerSelect();
     updateControls();
   }
 
@@ -778,7 +947,7 @@
   }
 
   function addParticipant() {
-    if (state.running || participants.length >= MAX_PARTICIPANTS) return;
+    if (isBusy() || participants.length >= MAX_PARTICIPANTS) return;
     var n = participants.length + 1;
     participants.push({ name: 'AI-' + String.fromCharCode(64 + n), persona: '', color: nextColor(), model: '', stance: 'neutral' });
     persistConv();
@@ -786,7 +955,7 @@
   }
 
   function removeParticipant(i) {
-    if (state.running || participants.length <= MIN_PARTICIPANTS) return;
+    if (isBusy() || participants.length <= MIN_PARTICIPANTS) return;
     participants.splice(i, 1);
     persistConv();
     renderParticipants();
@@ -794,7 +963,7 @@
 
   // 実行状態・人数上限に応じて各操作の有効/無効を更新する
   function updateControls() {
-    var running = state.running;
+    var running = isBusy();
     var fields = els.participants.querySelectorAll('input, textarea, select');
     for (var i = 0; i < fields.length; i++) fields[i].disabled = running;
     var dels = els.participants.querySelectorAll('.p-delete');
@@ -806,6 +975,8 @@
     els.summaryToggle.disabled = running;
     var pb = els.presets.querySelectorAll('button');
     for (var k = 0; k < pb.length; k++) pb[k].disabled = running;
+    els.appModeText.disabled = running;
+    els.appModeVoice.disabled = running;
   }
 
   // ---- 会話モード ----
@@ -817,7 +988,7 @@
   }
 
   els.mode.addEventListener('change', function () {
-    if (state.running) { els.mode.value = convSettings.mode; return; }
+    if (isBusy()) { els.mode.value = convSettings.mode; return; }
     convSettings.mode = MODES[els.mode.value] ? els.mode.value : 'free';
     persistConv();
     applyModeUi();
@@ -863,7 +1034,7 @@
   ];
 
   function applyPreset(preset) {
-    if (state.running) return;
+    if (isBusy()) return;
     participants = preset.participants.map(function (p, i) {
       return { name: p.name, persona: p.persona, color: PALETTE[i % PALETTE.length], model: '', stance: p.stance || 'neutral' };
     });
@@ -914,7 +1085,7 @@
     var d = document.createElement('div');
     d.className = 'empty-log';
     d.id = 'empty-log';
-    d.textContent = 'まだ会話がありません。テーマを入力して「開始」を押してください。';
+    d.textContent = emptyLogText();
     els.log.appendChild(d);
   }
 
@@ -922,9 +1093,9 @@
   function addBubble(speaker, index, number, text, kind) {
     kind = kind || 'speech';
     var b = document.createElement('div');
-    if (kind === 'speech') {
-      b.className = 'bubble' + (index % 2 === 1 ? ' alt' : '');
-      b.style.setProperty('--c', speaker.color);
+    if (kind === 'speech' || kind === 'user') {
+      b.className = 'bubble' + (kind === 'user' ? ' user alt' : (index % 2 === 1 ? ' alt' : ''));
+      b.style.setProperty('--c', speaker.color || USER_COLOR);
       b.setAttribute('data-number', String(number));
     } else {
       b.className = 'bubble ' + kind;
@@ -938,7 +1109,7 @@
     nm.className = 'name';
     nm.textContent = speaker.name;
     meta.appendChild(nm);
-    if (kind === 'speech') {
+    if (kind === 'speech' || kind === 'user') {
       var num = document.createElement('span');
       num.className = 'num';
       num.textContent = '#' + number;
@@ -954,6 +1125,7 @@
     els.log.appendChild(b);
     scrollLogToBottom();
     updateExportButtons();
+    return b;
   }
 
   function addNotice(text) {
@@ -1201,7 +1373,7 @@
   }
 
   function speechCount(session) {
-    return session ? session.history.filter(function (h) { return h.kind === 'speech'; }).length : 0;
+    return session ? session.history.filter(function (h) { return h.kind === 'speech' || h.kind === 'user'; }).length : 0;
   }
 
   function updatePauseUi() {
@@ -1215,13 +1387,13 @@
 
   function updateSummaryBtn() {
     var s = state.session;
-    els.summaryBtn.disabled = state.running || !s || speechCount(s) === 0 || s.summaryDone;
+    els.summaryBtn.disabled = isBusy() || !s || s.type === 'voice' || speechCount(s) === 0 || s.summaryDone;
   }
 
   function setRunningUi(running) {
     els.start.disabled = running;
     els.stop.disabled = !running;
-    setSettingsEditable(!running);
+    setSettingsEditable(!isBusy());
     updateControls();
     updatePauseUi();
     updateSummaryBtn();
@@ -1373,7 +1545,7 @@
 
   function startManualSummary() {
     var session = state.session;
-    if (state.running || !session || session.summaryDone || speechCount(session) === 0) return;
+    if (isBusy() || !session || session.type === 'voice' || session.summaryDone || speechCount(session) === 0) return;
     clearError();
     var cfg = getRunConfig();
     if (cfg.error) { showError(cfg.error); return; }
@@ -1382,7 +1554,7 @@
   }
 
   function startConversation() {
-    if (state.running) return; // 二重実行防止
+    if (isBusy()) return; // 二重実行防止
     clearError();
     var v = validate();
     if (v.error) {
@@ -1494,7 +1666,7 @@
       };
     });
     var entries = r.entries.filter(function (e) { return e && typeof e === 'object' && typeof e.text === 'string'; }).map(function (e) {
-      var kind = e.kind === 'moderator' || e.kind === 'summary' ? e.kind : 'speech';
+      var kind = e.kind === 'moderator' || e.kind === 'summary' || e.kind === 'user' ? e.kind : 'speech';
       return {
         kind: kind,
         idx: typeof e.idx === 'number' ? e.idx : 0,
@@ -1511,7 +1683,10 @@
       createdAt: typeof r.createdAt === 'number' ? r.createdAt : 0,
       updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : 0,
       participants: parts,
-      entries: entries
+      entries: entries,
+      type: r.type === 'voice' ? 'voice' : 'text',
+      voiceName: typeof r.voiceName === 'string' ? r.voiceName : '',
+      voiceModel: typeof r.voiceModel === 'string' ? r.voiceModel : ''
     };
   }
 
@@ -1549,12 +1724,15 @@
       }),
       entries: session.history.map(function (h) {
         return { kind: h.kind, idx: h.idx || 0, name: h.name, text: h.text, number: h.number || 0 };
-      })
+      }),
+      type: session.type === 'voice' ? 'voice' : 'text',
+      voiceName: session.voiceName || '',
+      voiceModel: session.voiceModel || ''
     };
   }
 
   function recSpeechCount(rec) {
-    return rec.entries.filter(function (e) { return e.kind === 'speech'; }).length;
+    return rec.entries.filter(function (e) { return e.kind === 'speech' || e.kind === 'user'; }).length;
   }
 
   function saveHistory(session) {
@@ -1584,10 +1762,16 @@
       main.className = 'history-main';
       var th = document.createElement('span');
       th.className = 'h-theme';
-      th.textContent = rec.theme || '（テーマなし）';
+      if (rec.type === 'voice') {
+        var tb = document.createElement('span');
+        tb.className = 'h-type';
+        tb.textContent = '音声対話';
+        th.appendChild(tb);
+      }
+      th.appendChild(document.createTextNode(rec.theme || (rec.type === 'voice' ? '（テーマなし・自由に会話）' : '（テーマなし）')));
       var meta = document.createElement('span');
       meta.className = 'h-meta';
-      meta.textContent = fmtDate(rec.createdAt) + ' ・ 参加者: ' +
+      meta.textContent = fmtDate(rec.createdAt) + ' ・ ' + (rec.type === 'voice' ? '相手: ' : '参加者: ') +
         rec.participants.map(function (p) { return p.name; }).join('、') + ' ・ 発言数: ' + recSpeechCount(rec);
       main.appendChild(th);
       main.appendChild(meta);
@@ -1610,14 +1794,14 @@
   // 実行中は履歴の表示・削除を無効化（実行中のログを壊さないため）
   function updateHistoryControls() {
     var btns = els.historyList.querySelectorAll('button');
-    for (var i = 0; i < btns.length; i++) btns[i].disabled = state.running;
-    els.historyClear.disabled = state.running || historyItems.length === 0;
+    for (var i = 0; i < btns.length; i++) btns[i].disabled = isBusy();
+    els.historyClear.disabled = isBusy() || historyItems.length === 0;
   }
 
   function setViewed(rec) {
     viewed = rec;
     if (rec) {
-      els.viewBanner.textContent = '履歴から表示中: 「' + (rec.theme || '（テーマなし）') + '」（' + fmtDate(rec.createdAt) + '）';
+      els.viewBanner.textContent = '履歴から表示中: ' + (rec.type === 'voice' ? '[音声対話] ' : '') + '「' + (rec.theme || '（テーマなし）') + '」（' + fmtDate(rec.createdAt) + '）';
       els.viewBanner.hidden = false;
     } else {
       els.viewBanner.textContent = '';
@@ -1626,7 +1810,7 @@
   }
 
   function viewRecord(id) {
-    if (state.running) return;
+    if (isBusy()) return;
     var rec = null;
     for (var i = 0; i < historyItems.length; i++) if (historyItems[i].id === id) rec = historyItems[i];
     if (!rec) return;
@@ -1639,6 +1823,8 @@
         addBubble({ name: e.name || '司会者' }, 0, 0, e.text, 'moderator');
       } else if (e.kind === 'summary') {
         addBubble({ name: e.name || 'まとめ' }, 0, 0, e.text, 'summary');
+      } else if (e.kind === 'user') {
+        addBubble({ name: e.name || USER_LABEL, color: USER_COLOR }, 0, e.number, e.text, 'user');
       } else {
         var p = rec.participants[e.idx] || { name: e.name, color: '#888888' };
         addBubble({ name: e.name || p.name, color: p.color }, e.idx, e.number, e.text, 'speech');
@@ -1662,7 +1848,7 @@
   }
 
   function deleteRecord(id) {
-    if (state.running) return;
+    if (isBusy()) return;
     var rec = null;
     for (var i = 0; i < historyItems.length; i++) if (historyItems[i].id === id) rec = historyItems[i];
     if (!rec) return;
@@ -1674,7 +1860,7 @@
   }
 
   function clearAllHistory() {
-    if (state.running || historyItems.length === 0) return;
+    if (isBusy() || historyItems.length === 0) return;
     if (!window.confirm('すべての履歴（' + historyItems.length + ' 件）を削除しますか？\nこの操作は元に戻せません。')) return;
     historyItems = [];
     persistHistory();
@@ -1705,13 +1891,20 @@
     var L = [];
     L.push('# AI Talk Arena 会話ログ');
     L.push('');
-    L.push('- テーマ: ' + rec.theme);
-    L.push('- 会話モード: ' + MODES[rec.mode].label);
+    var isVoice = rec.type === 'voice';
+    L.push('- テーマ: ' + (rec.theme || '（なし）'));
+    if (isVoice) {
+      L.push('- 種別: 音声対話（GPT-Live）');
+      if (rec.voiceName) L.push('- 声: ' + rec.voiceName);
+      if (rec.voiceModel) L.push('- 音声モデル: ' + rec.voiceModel);
+    } else {
+      L.push('- 会話モード: ' + MODES[rec.mode].label);
+    }
     L.push('- 日時: ' + fmtDate(rec.createdAt));
-    L.push('- 最大ターン数: ' + rec.turns);
+    if (!isVoice) L.push('- 最大ターン数: ' + rec.turns);
     L.push('- 発言数: ' + recSpeechCount(rec));
     L.push('');
-    L.push('## 参加者');
+    L.push(isVoice ? '## 相手の参加者' : '## 参加者');
     L.push('');
     rec.participants.forEach(function (p) {
       var line = '- ' + p.name;
@@ -1725,7 +1918,7 @@
     rec.entries.forEach(function (e) {
       if (e.kind === 'moderator') L.push('### 司会者');
       else if (e.kind === 'summary') L.push('### まとめ');
-      else L.push('### #' + e.number + ' ' + e.name);
+      else L.push('### #' + e.number + ' ' + (e.kind === 'user' ? (e.name || USER_LABEL) : e.name));
       L.push('');
       L.push(e.text);
       L.push('');
@@ -1741,13 +1934,16 @@
       theme: rec.theme,
       mode: rec.mode,
       modeLabel: MODES[rec.mode].label,
+      type: rec.type === 'voice' ? 'voice' : 'text',
+      typeLabel: rec.type === 'voice' ? '音声対話' : 'テキスト会話',
+      voice: rec.type === 'voice' ? { name: rec.voiceName, model: rec.voiceModel } : null,
       maxTurns: rec.turns,
       createdAt: new Date(rec.createdAt).toISOString(),
       participants: rec.participants.map(function (p) {
         return { name: p.name, persona: p.persona, color: p.color, model: p.model, stance: p.stance, stanceLabel: STANCES[p.stance] || '中立' };
       }),
       messages: rec.entries.map(function (e, i) {
-        return { order: i + 1, kind: e.kind, speaker: e.name, text: e.text, number: e.kind === 'speech' ? e.number : null };
+        return { order: i + 1, kind: e.kind, speaker: e.name, text: e.text, number: e.kind === 'speech' || e.kind === 'user' ? e.number : null };
       })
     };
     return JSON.stringify(data, null, 2);
@@ -1833,15 +2029,546 @@
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendModerator(); }
   });
   els.theme.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); startConversation(); }
+    if (e.key === 'Enter') { e.preventDefault(); if (app.mode === 'voice') startVoice(); else startConversation(); }
   });
+
+  // ---- 音声対話（GPT-Live）----
+  var VOICE_CANCEL = { cancelled: true };
+  var PHASE_LABEL = { idle: '未接続', connecting: '接続中', live: '会話中', closing: '終了処理中' };
+
+  function showVoiceError(msg) { els.voiceError.textContent = msg; els.voiceError.hidden = false; }
+  function clearVoiceError() { els.voiceError.textContent = ''; els.voiceError.hidden = true; }
+  function setVoiceStatus(msg) { els.voiceStatus.textContent = msg; }
+
+  function isVoiceAlive(runId) { return voice.active && voice.runId === runId; }
+
+  function renderVoiceOptions() {
+    els.voiceVoice.innerHTML = '';
+    VOICE_NAMES.forEach(function (v) {
+      var o = document.createElement('option');
+      o.value = v;
+      o.textContent = v;
+      els.voiceVoice.appendChild(o);
+    });
+    els.voiceVoice.value = loadSettings().voice;
+  }
+
+  // 「相手の参加者」の選択肢を、現在の参加者設定から作り直す（選択位置は維持）
+  function refreshPartnerSelect() {
+    var prev = els.voicePartner.value;
+    els.voicePartner.innerHTML = '';
+    participants.forEach(function (p, i) {
+      var o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = p.name.trim() || ('参加者' + (i + 1));
+      els.voicePartner.appendChild(o);
+    });
+    els.voicePartner.value = prev !== '' && Number(prev) < participants.length ? prev : '0';
+  }
+
+  function updateVoiceUi() {
+    var ph = voice.phase;
+    els.voiceConn.textContent = PHASE_LABEL[ph];
+    els.voiceConn.setAttribute('data-phase', ph);
+    els.voiceStart.disabled = voice.active;
+    els.voiceEnd.disabled = !voice.active || ph === 'closing';
+    els.voiceMute.disabled = !voice.active || ph === 'closing';
+    els.voiceMute.textContent = voice.muted ? 'ミュート解除' : 'マイクをミュート';
+    els.voiceMute.setAttribute('aria-pressed', voice.muted ? 'true' : 'false');
+    els.voiceMuteState.hidden = !(voice.active && voice.muted);
+    els.voicePartner.disabled = voice.active;
+    els.voiceVoice.disabled = voice.active;
+    setSettingsEditable(!isBusy());
+    updateControls();
+    updateHistoryControls();
+    updateSummaryBtn();
+    updateExportButtons();
+  }
+
+  function emptyLogText() {
+    return app.mode === 'voice'
+      ? 'まだ会話がありません。「音声対話を開始」を押すと、ここに文字起こしが表示されます。'
+      : 'まだ会話がありません。テーマを入力して「開始」を押してください。';
+  }
+
+  function setAppMode(mode) {
+    var next = mode === 'voice' ? 'voice' : 'text';
+    if (isBusy()) next = app.mode; // 実行中は切り替えない
+    app.mode = next;
+    els.appModeText.checked = next === 'text';
+    els.appModeVoice.checked = next === 'voice';
+    els.appModeTextLabel.classList.toggle('on', next === 'text');
+    els.appModeVoiceLabel.classList.toggle('on', next === 'voice');
+    els.textTop.hidden = next === 'voice';
+    els.textBottom.hidden = next === 'voice';
+    els.voiceControls.hidden = next !== 'voice';
+    els.themeHintVoice.hidden = next !== 'voice';
+    var empty = document.getElementById('empty-log');
+    if (empty) empty.textContent = emptyLogText();
+    updateBadge();
+  }
+
+  function clearVoiceTimers(all) {
+    voice.scriptTimers.forEach(function (t) { clearTimeout(t); });
+    voice.scriptTimers = [];
+    if (all) {
+      if (voice.startTimer) { clearTimeout(voice.startTimer); voice.startTimer = null; }
+      if (voice.closeTimer) { clearTimeout(voice.closeTimer); voice.closeTimer = null; }
+      if (voice.connTimer) { clearTimeout(voice.connTimer); voice.connTimer = null; }
+    }
+  }
+
+  // マイク・WebRTC接続・音声出力を確実に解放する（マイクのトラックも停止）
+  function teardownVoiceMedia() {
+    var pc = voice.pc, dc = voice.dc, stream = voice.stream, audio = voice.audioEl;
+    voice.pc = null; voice.dc = null; voice.stream = null; voice.audioEl = null;
+    try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* 無視 */ }
+    try {
+      if (pc && pc.getSenders) pc.getSenders().forEach(function (sd) { if (sd.track) sd.track.stop(); });
+    } catch (e) { /* 無視 */ }
+    if (dc) { dc.onmessage = null; dc.onclose = null; try { dc.close(); } catch (e) { /* 無視 */ } }
+    if (pc) { pc.ontrack = null; pc.onconnectionstatechange = null; try { pc.close(); } catch (e) { /* 無視 */ } }
+    if (audio) { try { audio.pause(); audio.srcObject = null; } catch (e) { /* 無視 */ } }
+  }
+
+  // セッションを終了して「未接続」に戻す。履歴へ保存し、UIを元に戻す。
+  function finalizeVoice(opts) {
+    if (!voice.active) return;
+    opts = opts || {};
+    voice.active = false;
+    voice.runId += 1; // 進行中の非同期処理を無効化
+    clearVoiceTimers(true);
+    if (voice.abort) { try { voice.abort.abort(); } catch (e) { /* 無視 */ } voice.abort = null; }
+    teardownVoiceMedia();
+    voice.phase = 'idle';
+    voice.muted = false;
+    voice.cur = null;
+    var vs = voice.session;
+    if (vs) saveHistory(vs); // 吹き出しがあれば履歴に保存（エラー終了でも保存）
+    updateVoiceUi();
+    addNotice(opts.error ? 'エラーのため音声対話を終了しました' : '音声対話を終了しました');
+    if (opts.error) showVoiceError(opts.error);
+    setVoiceStatus(opts.status || (opts.error ? 'エラーのため終了しました' : '音声セッションを終了しました'));
+  }
+
+  function sendVoice(obj) {
+    if (voice.dc && voice.dc.readyState === 'open') {
+      try { voice.dc.send(JSON.stringify(obj)); return true; } catch (e) { /* 無視 */ }
+    }
+    return false;
+  }
+
+  function buildVoiceInstructions(vs) {
+    var p = vs.snapshot[0];
+    return 'あなたは「' + p.name + '」という名前のAIキャラクターとして、ユーザー（人間）と音声で会話しています。\n' +
+      '【あなたの性格・立場】\n' + (p.persona.trim() || '（指定なし）') + '\n\n' +
+      (vs.theme ? '【会話のテーマ】\n' + vs.theme + '\n\n' : '') +
+      '【ルール】\n' +
+      '- 日本語で話す。\n' +
+      '- 1回の発話は短く、2〜3文程度にする。\n' +
+      '- ユーザーの発言に応じて、自分の性格・立場に沿って会話を前に進める。\n' +
+      '- 名前の接頭辞は付けず、話す内容だけを出力する。';
+  }
+
+  // ---- 文字起こしイベントの処理（実接続・デモ・テスト注入で共通） ----
+  function addTranscript(role, ev) {
+    var vs = voice.session;
+    var d = ev.delta;
+    if (!vs || typeof d !== 'string' || d === '') return;
+    var st = typeof ev.start_ms === 'number' ? ev.start_ms : null;
+    var en = typeof ev.end_ms === 'number' ? ev.end_ms : null;
+    var cur = voice.cur;
+    // 話者が切り替わった、または直前の end_ms から 1500ms 以上空いたら新しい吹き出し
+    var fresh = !cur || cur.role !== role ||
+      (st !== null && cur.endMs !== null && st - cur.endMs >= BUBBLE_GAP_MS);
+    if (fresh) {
+      var p = vs.snapshot[0];
+      var number = vs.history.length + 1;
+      var entry, el;
+      if (role === 'user') {
+        entry = { kind: 'user', idx: 0, name: USER_LABEL, text: d, number: number };
+        el = addBubble({ name: USER_LABEL, color: USER_COLOR }, 0, number, d, 'user');
+      } else {
+        entry = { kind: 'speech', idx: 0, name: p.name, text: d, number: number };
+        el = addBubble(p, 0, number, d, 'speech');
+      }
+      vs.history.push(entry);
+      voice.cur = { role: role, el: el, entry: entry, endMs: en };
+    } else {
+      cur.entry.text += d;
+      var body = cur.el.querySelector('.body');
+      if (body) body.textContent = cur.entry.text;
+      if (en !== null) cur.endMs = en;
+      scrollLogToBottom();
+    }
+    updateExportButtons();
+  }
+
+  function setVoiceLive() {
+    if (voice.phase !== 'connecting') return;
+    voice.phase = 'live';
+    if (voice.connTimer) { clearTimeout(voice.connTimer); voice.connTimer = null; }
+    if (voice.muted && !voice.demo) sendVoice({ type: 'session.input_audio.mute' });
+    updateVoiceUi();
+    setVoiceStatus(voice.demo
+      ? '会話中（音声デモ）。擬似的な文字起こしを表示しています。'
+      : '会話中。マイクに向かって話しかけてください。');
+    if (voice.demo && !voice.injected) scheduleDemoScript(voice.runId);
+  }
+
+  function voiceErrorText(ev) {
+    var e = (ev && ev.error && typeof ev.error === 'object') ? ev.error : {};
+    var detail = typeof e.message === 'string' && e.message ? e.message : (e.code || e.type || '原因不明のエラー');
+    var extra = [];
+    if (e.code) extra.push('コード: ' + e.code);
+    if (e.type) extra.push('種別: ' + e.type);
+    return '音声セッションでエラーが発生しました: ' + detail + (extra.length ? '（' + extra.join(' / ') + '）' : '');
+  }
+
+  function handleVoiceEvent(ev) {
+    if (!voice.active || !ev || typeof ev !== 'object') return;
+    switch (ev.type) {
+      case 'session.started':
+        setVoiceLive();
+        break;
+      case 'session.input_transcript.delta':
+        addTranscript('user', ev);
+        break;
+      case 'session.output_transcript.delta':
+        addTranscript('ai', ev);
+        break;
+      case 'session.closed':
+        finalizeVoice({ status: voice.phase === 'closing' ? '音声セッションを終了しました' : '音声セッションが終了しました' });
+        break;
+      case 'error':
+        finalizeVoice({ error: voiceErrorText(ev) });
+        break;
+      default:
+        break;
+    }
+  }
+
+  // ---- 音声デモモード（API・マイクを使わない擬似セッション） ----
+  function demoVoiceScript(vs) {
+    var n = vs.snapshot[0].name;
+    var topic = vs.theme ? '『' + vs.theme + '』について' : '最近の話題について';
+    function IN(at, delta, s, e) { return { at: at, ev: { type: 'session.input_transcript.delta', delta: delta, start_ms: s, end_ms: e } }; }
+    function OUT(at, delta, s, e) { return { at: at, ev: { type: 'session.output_transcript.delta', delta: delta, start_ms: s, end_ms: e } }; }
+    return [
+      IN(700, '[デモ] ' + n + 'さん、' + topic + '、', 1000, 1900),
+      IN(1000, 'あなたの考えを聞かせてください。', 1900, 3000),
+      OUT(1700, '[デモ] ' + n + ': ', 3600, 4200),
+      OUT(2000, topic + '、私の立場からお答えします。', 4200, 5400),
+      OUT(2300, 'まずは前提を整理してみましょう。', 5400, 6800),
+      IN(3300, '[デモ] ' + n + 'さん、' + topic + '、具体例を挙げてもらえますか？', 9000, 11000),
+      OUT(4200, '[デモ] ' + n + ': ', 12000, 12500),
+      OUT(4500, topic + '、身近な例で考えてみましょう。', 12500, 14000)
+    ];
+  }
+
+  function scheduleDemoScript(runId) {
+    demoVoiceScript(voice.session).forEach(function (step) {
+      voice.scriptTimers.push(setTimeout(function () {
+        if (!isVoiceAlive(runId) || voice.phase !== 'live') return;
+        handleVoiceEvent(step.ev);
+      }, step.at));
+    });
+    voice.scriptTimers.push(setTimeout(function () {
+      if (!isVoiceAlive(runId) || voice.phase !== 'live') return;
+      setVoiceStatus('擬似会話の再生が完了しました。「終了」を押すと履歴に保存されます。');
+    }, 5200));
+  }
+
+  // ---- 実接続（WebRTC + POST /v1/live/sessions） ----
+  function micError(e) {
+    var n = e && e.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'PermissionDeniedError') {
+      return new ApiError('マイクの使用が許可されていません。ブラウザのマイク許可設定を確認してください。');
+    }
+    if (n === 'NotFoundError' || n === 'DevicesNotFoundError' || n === 'OverconstrainedError') {
+      return new ApiError('マイクが見つかりません。マイクを接続してから再度お試しください。');
+    }
+    if (n === 'NotReadableError' || n === 'AbortError') {
+      return new ApiError('マイクを使用できません（他のアプリが使用中の可能性があります）。');
+    }
+    return new ApiError('マイクを開始できませんでした' + (e && e.message ? '（' + e.message + '）' : '') + '。');
+  }
+
+  function getMicStream() {
+    var md = navigator.mediaDevices;
+    if (!md || typeof md.getUserMedia !== 'function') {
+      return Promise.reject(new ApiError('このブラウザ（または非セキュアな環境）ではマイクを使用できません。HTTPS または localhost で開いてください。'));
+    }
+    var p;
+    try { p = md.getUserMedia({ audio: true }); } catch (e) { return Promise.reject(micError(e)); }
+    return Promise.resolve(p).then(null, function (e) { throw micError(e); });
+  }
+
+  function waitIceComplete(pc, ms) {
+    return new Promise(function (resolve) {
+      if (pc.iceGatheringState === 'complete') { resolve(); return; }
+      var done = false, tid = null;
+      function fin() {
+        if (done) return;
+        done = true;
+        clearTimeout(tid);
+        pc.removeEventListener('icegatheringstatechange', chk);
+        resolve();
+      }
+      function chk() { if (pc.iceGatheringState === 'complete') fin(); }
+      pc.addEventListener('icegatheringstatechange', chk);
+      tid = setTimeout(fin, ms);
+    });
+  }
+
+  // オファーSDPを送り、アンサーSDPを返す
+  function createLiveSession(s, vs, sdp, ctrl) {
+    var body = {
+      session: {
+        model: s.voiceModel || DEFAULT_VOICE_MODEL,
+        instructions: buildVoiceInstructions(vs),
+        audio: { output: { voice: vs.voiceName } }
+      },
+      transport: { type: 'webrtc', sdp: sdp }
+    };
+    var timedOut = false;
+    var tid = setTimeout(function () { timedOut = true; ctrl.abort(); }, 30000);
+    return fetch(VOICE_SESSIONS_URL, {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + s.voiceKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: ctrl.signal
+    }).then(function (res) {
+      clearTimeout(tid);
+      if (!res.ok) {
+        return res.text().then(function (t) {
+          var data = null;
+          try { data = JSON.parse(t); } catch (e) { /* JSON以外 */ }
+          throw new ApiError(httpErrorMessage(res.status, extractDetail(data)));
+        }, function () { throw new ApiError(httpErrorMessage(res.status, '')); });
+      }
+      return res.json().then(null, function () {
+        throw new ApiError('接続に失敗しました（APIの応答を解釈できませんでした）。');
+      });
+    }).then(function (data) {
+      var answer = data && data.transport && data.transport.sdp;
+      if (typeof answer !== 'string' || !answer) {
+        throw new ApiError('接続に失敗しました（応答に transport.sdp が含まれていません）。');
+      }
+      return answer;
+    }, function (err) {
+      clearTimeout(tid);
+      if (err instanceof ApiError) throw err;
+      if (timedOut) throw new ApiError('接続できません（応答がタイムアウトしました）。ネットワークを確認して再試行してください。');
+      throw new ApiError('接続できません。ネットワーク接続を確認してください。');
+    });
+  }
+
+  function startVoiceReal(vs, s, runId) {
+    function alive() { return isVoiceAlive(runId); }
+    var ctrl = new AbortController();
+    voice.abort = ctrl;
+    var pc = null;
+
+    getMicStream().then(function (stream) {
+      if (!alive()) { stream.getTracks().forEach(function (t) { t.stop(); }); throw VOICE_CANCEL; }
+      voice.stream = stream;
+      setVoiceStatus('GPT-Live に接続しています…');
+      pc = new RTCPeerConnection();
+      voice.pc = pc;
+
+      var audio = new Audio();
+      audio.autoplay = true;
+      voice.audioEl = audio;
+      pc.ontrack = function (e) {
+        if (e.streams && e.streams[0]) {
+          audio.srcObject = e.streams[0];
+          var pr = audio.play ? audio.play() : null;
+          if (pr && pr.catch) pr.catch(function () { /* 自動再生の制限は無視 */ });
+        }
+      };
+      pc.onconnectionstatechange = function () {
+        if (!alive() || pc.connectionState !== 'failed') return;
+        finalizeVoice({ error: voice.phase === 'connecting'
+          ? '接続に失敗しました（WebRTC接続を確立できませんでした）。'
+          : '接続が切断されました。' });
+      };
+
+      var tracks = stream.getAudioTracks ? stream.getAudioTracks() : stream.getTracks();
+      tracks.forEach(function (t) { pc.addTrack(t, stream); });
+      if (!tracks.length) pc.addTransceiver('audio', { direction: 'sendrecv' });
+
+      var dc = pc.createDataChannel('oai-events');
+      voice.dc = dc;
+      dc.onmessage = function (m) {
+        if (!alive()) return;
+        var ev = null;
+        try { ev = JSON.parse(m.data); } catch (e) { return; }
+        handleVoiceEvent(ev);
+      };
+      dc.onclose = function () {
+        if (!alive()) return;
+        if (voice.phase === 'closing') finalizeVoice({ status: '音声セッションを終了しました' });
+        else finalizeVoice({ error: '接続が切断されました。' });
+      };
+
+      return pc.createOffer().then(function (offer) { return pc.setLocalDescription(offer); })
+        .then(function () { return waitIceComplete(pc, 5000); });
+    }).then(function () {
+      if (!alive()) throw VOICE_CANCEL;
+      var sdp = pc.localDescription && pc.localDescription.sdp;
+      if (!sdp) throw new ApiError('接続に失敗しました（オファーSDPを生成できませんでした）。');
+      setVoiceStatus('GPT-Live にセッションを作成しています…');
+      return createLiveSession(s, vs, sdp, ctrl);
+    }).then(function (answerSdp) {
+      if (!alive()) throw VOICE_CANCEL;
+      return pc.setRemoteDescription({ type: 'answer', sdp: answerSdp }).then(null, function () {
+        throw new ApiError('接続に失敗しました（応答のSDPを適用できませんでした）。');
+      });
+    }).then(function () {
+      if (!alive()) throw VOICE_CANCEL;
+      setVoiceStatus('接続を確立しています…');
+      voice.connTimer = setTimeout(function () {
+        voice.connTimer = null;
+        if (alive() && voice.phase === 'connecting') {
+          finalizeVoice({ error: '接続に失敗しました（セッションの開始を確認できませんでした）。もう一度お試しください。' });
+        }
+      }, 15000);
+    }).then(null, function (err) {
+      if (err === VOICE_CANCEL || !alive()) return;
+      finalizeVoice({ error: err instanceof ApiError ? err.userMessage
+        : '接続に失敗しました' + (err && err.message ? '（' + err.message + '）' : '') + '。' });
+    });
+  }
+
+  function startVoice() {
+    if (isBusy()) return;
+    clearVoiceError();
+    clearError();
+    var idx = Number(els.voicePartner.value) || 0;
+    var p = participants[idx];
+    if (!p || !p.name.trim()) { showVoiceError('相手の参加者の名前を入力してください'); return; }
+    var s = loadSettings();
+    var demo = isVoiceDemo(s);
+    if (!demo && !s.voiceKey) {
+      showVoiceError('音声用のOpenAI APIキーを設定してください（「設定」から入力するか、デモモードをONにしてください）');
+      return;
+    }
+    var voiceName = VOICE_NAMES.indexOf(els.voiceVoice.value) >= 0 ? els.voiceVoice.value : DEFAULT_VOICE;
+    var vs = {
+      id: newId(), type: 'voice', startedAt: Date.now(),
+      snapshot: [{ name: p.name.trim(), persona: p.persona, color: p.color, model: '', stance: 'neutral' }],
+      theme: els.theme.value.trim(), turns: 0, mode: 'free', history: [],
+      voiceName: voiceName, voiceModel: s.voiceModel || DEFAULT_VOICE_MODEL
+    };
+
+    voice.active = true;
+    voice.phase = 'connecting';
+    voice.demo = demo;
+    voice.runId += 1;
+    voice.muted = false;
+    voice.injected = false;
+    voice.cur = null;
+    voice.session = vs;
+    voice.abort = null;
+    state.session = vs;
+    setViewed(null);
+    clearLog();
+    addNotice(demo ? '音声デモモードで開始しました（擬似的な文字起こしを表示します）' : 'GPT-Live に接続しています…');
+    setVoiceStatus(demo ? '接続中（音声デモ）…' : 'マイクを準備しています…');
+    updateVoiceUi();
+    var runId = voice.runId;
+    if (demo) {
+      voice.startTimer = setTimeout(function () {
+        voice.startTimer = null;
+        if (!isVoiceAlive(runId)) return;
+        handleVoiceEvent({ type: 'session.started' });
+      }, 600);
+    } else {
+      startVoiceReal(vs, s, runId);
+    }
+  }
+
+  function endVoice() {
+    if (!voice.active || voice.phase === 'closing') return;
+    var runId = voice.runId;
+    var prev = voice.phase;
+    clearVoiceTimers(true);
+    if (voice.demo) {
+      voice.phase = 'closing';
+      updateVoiceUi();
+      setVoiceStatus('終了処理中…');
+      voice.closeTimer = setTimeout(function () {
+        voice.closeTimer = null;
+        if (!isVoiceAlive(runId)) return;
+        handleVoiceEvent({ type: 'session.closed' });
+      }, 400);
+      return;
+    }
+    // 実接続: データチャネルが開く前なら即キャンセル。開いていれば session.close を送り session.closed を待つ
+    if (prev === 'connecting' && !(voice.dc && voice.dc.readyState === 'open')) {
+      finalizeVoice({ status: '接続をキャンセルしました' });
+      return;
+    }
+    voice.phase = 'closing';
+    updateVoiceUi();
+    setVoiceStatus('終了処理中…');
+    if (!sendVoice({ type: 'session.close' })) { finalizeVoice({ status: '音声セッションを終了しました' }); return; }
+    voice.closeTimer = setTimeout(function () {
+      voice.closeTimer = null;
+      if (isVoiceAlive(runId)) finalizeVoice({ status: '音声セッションを終了しました' });
+    }, 3000);
+  }
+
+  function toggleVoiceMute() {
+    if (!voice.active || voice.phase === 'closing') return;
+    voice.muted = !voice.muted;
+    if (!voice.demo) {
+      try {
+        if (voice.stream) voice.stream.getAudioTracks().forEach(function (t) { t.enabled = !voice.muted; });
+      } catch (e) { /* 無視 */ }
+      sendVoice({ type: voice.muted ? 'session.input_audio.mute' : 'session.input_audio.unmute' });
+    }
+    updateVoiceUi();
+    setVoiceStatus(voice.muted ? 'マイクをミュートしました' : 'ミュートを解除しました');
+  }
+
+  els.appModeText.addEventListener('change', function () { setAppMode('text'); });
+  els.appModeVoice.addEventListener('change', function () { setAppMode('voice'); });
+  els.voiceStart.addEventListener('click', startVoice);
+  els.voiceEnd.addEventListener('click', endVoice);
+  els.voiceMute.addEventListener('click', toggleVoiceMute);
+  els.voiceVoice.addEventListener('change', function () {
+    var s = loadSettings();
+    s.voice = els.voiceVoice.value;
+    persistSettings(s);
+  });
+
+  // テスト用フック: サーバーイベントと同じ形のオブジェクトを、受信時と同じ処理に通す
+  window.aiTalkArenaVoice = {
+    injectEvent: function (sessionKey, event) {
+      if (sessionKey !== 'main' || !voice.active || !event || typeof event !== 'object') return false;
+      if (!voice.injected) {
+        // 擬似イベントを注入した時点で、デモの自動再生を止めて吹き出しを区切る（注入イベントと混ざらないように）
+        voice.injected = true;
+        clearVoiceTimers(false);
+        voice.cur = null;
+      }
+      handleVoiceEvent(event);
+      return true;
+    },
+    isActive: function () { return voice.active; },
+    getPhase: function () { return voice.phase; }
+  };
 
   renderPresets();
   els.summaryToggle.checked = convSettings.summary;
   renderParticipants();
   applyModeUi();
+  renderVoiceOptions();
   fillSettingsForm();
   updateBadge();
+  updateVoiceUi();
   updatePauseUi();
   updateSummaryBtn();
   loadHistory();
