@@ -269,6 +269,23 @@
     display: inline-block; margin-right: 6px; padding: 0 8px; border-radius: 999px; font-size: 0.75rem;
     background: #e3fafc; color: #0b7285; border: 1px solid #99e9f2; vertical-align: middle;
   }
+  .duel-pair { display: flex; gap: 10px; flex-wrap: wrap; }
+  .duel-pair > div { flex: 1 1 140px; min-width: 0; }
+  .duel-conn-row { margin-top: 12px; font-size: 0.92rem; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  .duel-conn-row .conn {
+    display: inline-block; padding: 1px 10px; border-radius: 999px; background: #e9ecef;
+  }
+  .duel-conn-row .conn[data-phase="connecting"], .duel-conn-row .conn[data-phase="closing"] { background: #fff3bf; }
+  .duel-conn-row .conn[data-phase="live"] { background: #d3f9d8; color: #2b8a3e; }
+  .duel-meter { margin-top: 8px; font-size: 0.92rem; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .duel-meter strong { font-variant-numeric: tabular-nums; }
+  #duel-error { white-space: pre-line; }
+  .demo-status {
+    margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
+    background: #f8f9fc; font-size: 0.86rem; line-height: 1.6;
+  }
+  .demo-status .warn-line { color: var(--danger); font-weight: bold; margin-top: 4px; }
+  .demo-status .warn-line[hidden] { display: none; }
   @media (max-width: 760px) {
     header.app-header { padding: 10px 12px; }
     header.app-header .sub { flex-basis: 100%; }
@@ -334,6 +351,12 @@
     </div>
     <div class="hint">チェックを外すと、設定したAPIキーで実際にAPIを呼び出します。未設定のままにすると、APIキーが無い間は自動でデモモードになります。音声機能は、音声用キーが未設定、またはデモモードがONのとき「音声デモモード」（API・マイクを使わない擬似動作）になります。</div>
 
+    <div class="demo-status" id="demo-status" role="status" aria-label="現在のデモ判定">
+      <div id="demo-status-text">テキスト会話: デモモード</div>
+      <div id="demo-status-voice">音声（人 ⇄ AI・AI同士）: 音声デモモード</div>
+      <div class="warn-line" id="demo-status-warn" hidden></div>
+    </div>
+
     <div class="notice-box">キーはこのブラウザ内にのみ保存されます（ブラウザのローカルストレージ）。共有PCでは使用後に「APIキーを削除」してください。</div>
 
     <div class="buttons">
@@ -353,11 +376,13 @@
     <div class="app-mode" role="radiogroup" aria-label="利用モード">
       <label class="mode-opt on" id="app-mode-text-label"><input type="radio" name="app-mode" id="app-mode-text" value="text" checked>テキスト会話</label>
       <label class="mode-opt" id="app-mode-voice-label"><input type="radio" name="app-mode" id="app-mode-voice" value="voice">音声対話</label>
+      <label class="mode-opt" id="app-mode-duel-label"><input type="radio" name="app-mode" id="app-mode-duel" value="duel">AI同士の音声議論</label>
     </div>
 
     <label for="theme">テーマ</label>
     <input type="text" id="theme" placeholder="例: 人工知能は人間の仕事を奪うか" autocomplete="off">
     <div class="hint" id="theme-hint-voice" hidden>音声対話ではテーマは任意です。入力するとAIへの指示に含まれます。</div>
+    <div class="hint" id="theme-hint-duel" hidden>AI同士の音声議論ではテーマの入力が必須です（議論の議題になります）。</div>
 
     <div id="voice-controls" class="voice-box" hidden>
       <span class="voice-badge" id="voice-badge">音声デモモード（APIもマイクも使いません）</span>
@@ -379,6 +404,64 @@
       <div class="error" id="voice-error" role="alert" hidden></div>
       <div class="status" id="voice-status" role="status"></div>
       <div class="hint">実接続では、ブラウザのマイク許可が必要です。料金の目安は約 $0.05/分です。</div>
+    </div>
+
+    <div id="duel-controls" class="voice-box" hidden>
+      <span class="voice-badge" id="duel-badge">音声デモモード（APIもマイクも使いません）</span>
+      <div class="hint">2人の参加者それぞれに GPT-Live セッションを張り、互いの声を相手に聞かせて議論させます（マイクは使いません。音声はスピーカーから聴けます）。</div>
+
+      <div class="duel-pair">
+        <div>
+          <label for="duel-a">参加者A</label>
+          <select id="duel-a"></select>
+        </div>
+        <div>
+          <label for="duel-b">参加者B</label>
+          <select id="duel-b"></select>
+        </div>
+      </div>
+      <div class="duel-pair">
+        <div>
+          <label for="duel-voice-a">参加者Aの声</label>
+          <select id="duel-voice-a"></select>
+        </div>
+        <div>
+          <label for="duel-voice-b">参加者Bの声</label>
+          <select id="duel-voice-b"></select>
+        </div>
+      </div>
+      <div class="duel-pair">
+        <div>
+          <label for="duel-first">最初の話者</label>
+          <select id="duel-first">
+            <option value="A">A</option>
+            <option value="B">B</option>
+          </select>
+        </div>
+        <div>
+          <label for="duel-minutes">制限時間（分）</label>
+          <input type="number" id="duel-minutes" value="3" min="1" max="30" step="1" inputmode="numeric">
+        </div>
+      </div>
+      <div class="hint">制限時間は1〜30の整数（既定値 3）。時間に達すると自動で終了します。</div>
+
+      <div class="duel-conn-row">
+        <span>セッションA: <strong class="conn" id="duel-conn-a" data-phase="idle">未接続</strong></span>
+        <span>セッションB: <strong class="conn" id="duel-conn-b" data-phase="idle">未接続</strong></span>
+      </div>
+      <div class="duel-meter">
+        <span>残り時間: <strong id="duel-remaining">--:--</strong></span>
+        <span>経過時間: <strong id="duel-elapsed">00:00</strong></span>
+        <span>概算料金: <strong id="duel-cost">$0.00</strong></span>
+      </div>
+      <div class="hint">概算料金は 約$0.05/分 × 2セッション × 経過分 で計算した目安です。</div>
+
+      <div class="buttons">
+        <button type="button" id="duel-start">議論を開始</button>
+        <button type="button" id="duel-stop" class="secondary" disabled>停止</button>
+      </div>
+      <div class="error" id="duel-error" role="alert" hidden></div>
+      <div class="status" id="duel-status" role="status"></div>
     </div>
 
     <div id="text-top">
@@ -583,7 +666,31 @@
     voiceApiKey: document.getElementById('voice-api-key'),
     toggleVoiceKey: document.getElementById('toggle-voice-key'),
     voiceModel: document.getElementById('voice-model'),
-    deleteVoiceKey: document.getElementById('delete-voice-key')
+    deleteVoiceKey: document.getElementById('delete-voice-key'),
+    // AI同士の音声議論
+    appModeDuel: document.getElementById('app-mode-duel'),
+    appModeDuelLabel: document.getElementById('app-mode-duel-label'),
+    themeHintDuel: document.getElementById('theme-hint-duel'),
+    duelControls: document.getElementById('duel-controls'),
+    duelBadge: document.getElementById('duel-badge'),
+    duelA: document.getElementById('duel-a'),
+    duelB: document.getElementById('duel-b'),
+    duelVoiceA: document.getElementById('duel-voice-a'),
+    duelVoiceB: document.getElementById('duel-voice-b'),
+    duelFirst: document.getElementById('duel-first'),
+    duelMinutes: document.getElementById('duel-minutes'),
+    duelConnA: document.getElementById('duel-conn-a'),
+    duelConnB: document.getElementById('duel-conn-b'),
+    duelRemaining: document.getElementById('duel-remaining'),
+    duelElapsed: document.getElementById('duel-elapsed'),
+    duelCost: document.getElementById('duel-cost'),
+    duelStart: document.getElementById('duel-start'),
+    duelStop: document.getElementById('duel-stop'),
+    duelError: document.getElementById('duel-error'),
+    duelStatus: document.getElementById('duel-status'),
+    demoStatusText: document.getElementById('demo-status-text'),
+    demoStatusVoice: document.getElementById('demo-status-voice'),
+    demoStatusWarn: document.getElementById('demo-status-warn')
   };
 
   var state = {
@@ -595,7 +702,7 @@
   };
 
   // ---- 音声機能の状態 ----
-  var app = { mode: 'text' }; // 'text'（テキスト会話）/ 'voice'（音声対話）
+  var app = { mode: 'text' }; // 'text'（テキスト会話）/ 'voice'（音声対話）/ 'duel'（AI同士の音声議論）
   var VOICE_NAMES = ['marin', 'pearl', 'quartz', 'ripple', 'halo', 'vesper', 'willow', 'stone', 'gleam', 'meridian', 'beacon', 'delta', 'cinder'];
   var DEFAULT_VOICE = 'marin';
   var DEFAULT_VOICE_MODEL = 'gpt-live-1.1';
@@ -613,8 +720,27 @@
     scriptTimers: [], startTimer: null, closeTimer: null, connTimer: null
   };
 
-  // 実行中（テキスト会話または音声セッション）かどうか
-  function isBusy() { return state.running || voice.active; }
+  // ---- AI同士の音声議論の状態 ----
+  var DUEL_KEYS = ['A', 'B'];
+  var DUEL_DEFAULT_VOICES = { A: 'marin', B: 'cinder' };
+  var DUEL_DEFAULT_MINUTES = 3, DUEL_MIN_MINUTES = 1, DUEL_MAX_MINUTES = 30;
+  var DUEL_COST_PER_MIN = 0.05; // 1セッションあたり（USD/分）
+  var DUEL_LIMIT_MESSAGE = '制限時間に達したため議論を終了しました';
+  function newDuelSess() { return { phase: 'idle', pc: null, dc: null, audioEl: null, src: null, abort: null, connTimer: null, closed: false }; }
+  var duel = {
+    active: false,     // 議論稼働中（接続中・会話中・終了処理中を含む）
+    phase: 'idle',     // idle / connecting / live / closing
+    demo: false, runId: 0, injected: false, endReason: '',
+    session: null,     // 履歴・エクスポート用セッション（state.session と同じオブジェクト）
+    cur: null,         // 現在の吹き出し { key, el, entry, endMs }
+    sess: { A: newDuelSess(), B: newDuelSess() },
+    ctx: null, inDest: null, gate: null,
+    startedAt: 0, limitMs: 0,
+    scriptTimers: [], startTimer: null, limitTimer: null, tickTimer: null, closeTimer: null
+  };
+
+  // 実行中（テキスト会話・音声セッション・AI同士の音声議論のいずれか）かどうか
+  function isBusy() { return state.running || voice.active || duel.active; }
 
   // ---- API接続設定（ブラウザ内ストレージに保存） ----
   var PROVIDERS = {
@@ -626,7 +752,8 @@
 
   function defaultSettings() {
     return { provider: 'anthropic', apiKey: '', model: PROVIDERS.anthropic.model, baseUrl: PROVIDERS.openai.baseUrl, demo: null,
-             voiceKey: '', voiceModel: DEFAULT_VOICE_MODEL, voice: DEFAULT_VOICE };
+             voiceKey: '', voiceModel: DEFAULT_VOICE_MODEL, voice: DEFAULT_VOICE,
+             duelVoiceA: DUEL_DEFAULT_VOICES.A, duelVoiceB: DUEL_DEFAULT_VOICES.B };
   }
 
   function loadSettings() {
@@ -645,6 +772,8 @@
           if (typeof o.voiceKey === 'string') s.voiceKey = o.voiceKey;
           if (typeof o.voiceModel === 'string' && o.voiceModel) s.voiceModel = o.voiceModel;
           if (VOICE_NAMES.indexOf(o.voice) >= 0) s.voice = o.voice;
+          if (VOICE_NAMES.indexOf(o.duelVoiceA) >= 0) s.duelVoiceA = o.duelVoiceA;
+          if (VOICE_NAMES.indexOf(o.duelVoiceB) >= 0) s.duelVoiceB = o.duelVoiceB;
         }
       } catch (e) { /* 壊れたデータは無視して既定値を使う */ }
     }
@@ -679,16 +808,18 @@
 
   function updateVoiceBadge() {
     var info = voiceBadgeInfo();
-    els.voiceBadge.textContent = info.text;
-    els.voiceBadge.classList.remove('api', 'warn');
-    if (info.cls) els.voiceBadge.classList.add(info.cls);
+    [els.voiceBadge, els.duelBadge].forEach(function (b) {
+      b.textContent = info.text;
+      b.classList.remove('api', 'warn');
+      if (info.cls) b.classList.add(info.cls);
+    });
   }
 
   function updateBadge() {
     var s = loadSettings();
     els.badge.classList.remove('api', 'warn');
     updateVoiceBadge();
-    if (app.mode === 'voice') {
+    if (app.mode === 'voice' || app.mode === 'duel') {
       var info = voiceBadgeInfo();
       els.badge.textContent = info.text;
       if (info.cls) els.badge.classList.add(info.cls);
@@ -707,6 +838,27 @@
     els.baseUrlRow.hidden = els.provider.value !== 'openai';
   }
 
+  // 設定画面で「いまテキスト会話・音声機能がそれぞれデモ/実APIのどちらになるか」を表示する
+  // （デモモードのチェックはテキスト用キーに追従して見た目が決まるため、音声側の判定を別に示す）
+  function updateDemoStatus() {
+    var s = loadSettings();
+    var tk = els.apiKey.value.trim(), vk = els.voiceApiKey.value.trim();
+    var tDemo = s.demo === null ? !tk : s.demo;
+    var vDemo = s.demo === null ? !vk : s.demo;
+    var tReal = !tk ? 'APIモード（APIキー未設定。開始時にキーの設定を求めます）' : 'APIモード（' + PROVIDERS[els.provider.value === 'openai' ? 'openai' : 'anthropic'].label + ' に接続）';
+    var vReal = !vk ? '音声APIモード（音声用キー未設定。開始時にキーの設定を求めます）' : '音声APIモード（GPT-Live に接続）';
+    els.demoStatusText.textContent = 'テキスト会話: ' + (tDemo ? 'デモモード（APIを呼び出しません）' : tReal);
+    els.demoStatusVoice.textContent = '音声対話・AI同士の音声議論: ' + (vDemo ? '音声デモモード（APIもマイクも使いません）' : vReal);
+    var warn = '';
+    if (els.demoToggle.checked && !vDemo) {
+      warn = '注意: 上の「デモモード」はON表示ですが、これはテキスト会話の判定です。音声用キーが入力されているため、音声機能は実接続になります。音声もデモにするには、チェックを一度外してからONにしてください。';
+    } else if (!els.demoToggle.checked && vDemo) {
+      warn = '注意: 上の「デモモード」はOFF表示ですが、音声用キーが未設定のため、音声機能は音声デモモードで動作します。';
+    }
+    els.demoStatusWarn.textContent = warn;
+    els.demoStatusWarn.hidden = !warn;
+  }
+
   function fillSettingsForm() {
     var s = loadSettings();
     els.provider.value = s.provider;
@@ -717,6 +869,7 @@
     els.voiceModel.value = s.voiceModel;
     els.demoToggle.checked = isDemo(s);
     updateBaseUrlVisibility();
+    updateDemoStatus();
   }
 
   function setSettingsMsg(msg) { els.settingsMsg.textContent = msg; }
@@ -741,6 +894,7 @@
     els.model.value = p.model;
     if (els.provider.value === 'openai') els.baseUrl.value = p.baseUrl;
     updateBaseUrlVisibility();
+    updateDemoStatus();
   });
 
   els.toggleKey.addEventListener('click', function () {
@@ -756,14 +910,17 @@
     s.demo = els.demoToggle.checked;
     persistSettings(s);
     updateBadge();
-    setSettingsMsg(s.demo ? 'デモモードをONにしました' : 'デモモードをOFFにしました');
+    updateDemoStatus();
+    setSettingsMsg(s.demo ? 'デモモードをONにしました（テキスト会話・音声機能ともデモ）' : 'デモモードをOFFにしました（テキスト会話・音声機能とも実接続）');
   });
 
   // トグルを明示操作していない間は、キー入力に応じて自動でON/OFFを追従させる
   els.apiKey.addEventListener('input', function () {
     var s = loadSettings();
     if (s.demo === null) els.demoToggle.checked = !els.apiKey.value.trim();
+    updateDemoStatus();
   });
+  els.voiceApiKey.addEventListener('input', updateDemoStatus);
 
   els.saveSettings.addEventListener('click', function () {
     var s = loadSettings();
@@ -977,6 +1134,7 @@
     for (var k = 0; k < pb.length; k++) pb[k].disabled = running;
     els.appModeText.disabled = running;
     els.appModeVoice.disabled = running;
+    els.appModeDuel.disabled = running;
   }
 
   // ---- 会話モード ----
@@ -1387,7 +1545,7 @@
 
   function updateSummaryBtn() {
     var s = state.session;
-    els.summaryBtn.disabled = isBusy() || !s || s.type === 'voice' || speechCount(s) === 0 || s.summaryDone;
+    els.summaryBtn.disabled = isBusy() || !s || s.type === 'voice' || s.type === 'duel' || speechCount(s) === 0 || s.summaryDone;
   }
 
   function setRunningUi(running) {
@@ -1545,7 +1703,7 @@
 
   function startManualSummary() {
     var session = state.session;
-    if (isBusy() || !session || session.type === 'voice' || session.summaryDone || speechCount(session) === 0) return;
+    if (isBusy() || !session || session.type === 'voice' || session.type === 'duel' || session.summaryDone || speechCount(session) === 0) return;
     clearError();
     var cfg = getRunConfig();
     if (cfg.error) { showError(cfg.error); return; }
@@ -1684,7 +1842,7 @@
       updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : 0,
       participants: parts,
       entries: entries,
-      type: r.type === 'voice' ? 'voice' : 'text',
+      type: r.type === 'voice' ? 'voice' : (r.type === 'duel' ? 'duel' : 'text'),
       voiceName: typeof r.voiceName === 'string' ? r.voiceName : '',
       voiceModel: typeof r.voiceModel === 'string' ? r.voiceModel : ''
     };
@@ -1725,10 +1883,20 @@
       entries: session.history.map(function (h) {
         return { kind: h.kind, idx: h.idx || 0, name: h.name, text: h.text, number: h.number || 0 };
       }),
-      type: session.type === 'voice' ? 'voice' : 'text',
+      type: session.type === 'voice' ? 'voice' : (session.type === 'duel' ? 'duel' : 'text'),
       voiceName: session.voiceName || '',
       voiceModel: session.voiceModel || ''
     };
+  }
+
+  function typeLabelOf(rec) {
+    return rec.type === 'duel' ? 'AI同士の音声議論' : (rec.type === 'voice' ? '音声対話' : 'テキスト会話');
+  }
+
+  // 議論レコードの声（"marin / cinder"）を参加者ごとに分解する
+  function duelVoicesOf(rec) {
+    var v = String(rec.voiceName || '').split(' / ');
+    return rec.participants.map(function (p, i) { return { participant: p.name, voice: v[i] || '' }; });
   }
 
   function recSpeechCount(rec) {
@@ -1762,10 +1930,10 @@
       main.className = 'history-main';
       var th = document.createElement('span');
       th.className = 'h-theme';
-      if (rec.type === 'voice') {
+      if (rec.type === 'voice' || rec.type === 'duel') {
         var tb = document.createElement('span');
         tb.className = 'h-type';
-        tb.textContent = '音声対話';
+        tb.textContent = typeLabelOf(rec);
         th.appendChild(tb);
       }
       th.appendChild(document.createTextNode(rec.theme || (rec.type === 'voice' ? '（テーマなし・自由に会話）' : '（テーマなし）')));
@@ -1801,7 +1969,7 @@
   function setViewed(rec) {
     viewed = rec;
     if (rec) {
-      els.viewBanner.textContent = '履歴から表示中: ' + (rec.type === 'voice' ? '[音声対話] ' : '') + '「' + (rec.theme || '（テーマなし）') + '」（' + fmtDate(rec.createdAt) + '）';
+      els.viewBanner.textContent = '履歴から表示中: ' + (rec.type === 'voice' || rec.type === 'duel' ? '[' + typeLabelOf(rec) + '] ' : '') + '「' + (rec.theme || '（テーマなし）') + '」（' + fmtDate(rec.createdAt) + '）';
       els.viewBanner.hidden = false;
     } else {
       els.viewBanner.textContent = '';
@@ -1891,9 +2059,14 @@
     var L = [];
     L.push('# AI Talk Arena 会話ログ');
     L.push('');
-    var isVoice = rec.type === 'voice';
+    var isDuel = rec.type === 'duel';
+    var isVoice = rec.type === 'voice' || isDuel;
     L.push('- テーマ: ' + (rec.theme || '（なし）'));
-    if (isVoice) {
+    if (isDuel) {
+      L.push('- 種別: AI同士の音声議論（GPT-Live）');
+      L.push('- 声: ' + duelVoicesOf(rec).map(function (v, i) { return DUEL_KEYS[i] + '（' + v.participant + '）=' + v.voice; }).join('、'));
+      if (rec.voiceModel) L.push('- 音声モデル: ' + rec.voiceModel);
+    } else if (isVoice) {
       L.push('- 種別: 音声対話（GPT-Live）');
       if (rec.voiceName) L.push('- 声: ' + rec.voiceName);
       if (rec.voiceModel) L.push('- 音声モデル: ' + rec.voiceModel);
@@ -1904,10 +2077,10 @@
     if (!isVoice) L.push('- 最大ターン数: ' + rec.turns);
     L.push('- 発言数: ' + recSpeechCount(rec));
     L.push('');
-    L.push(isVoice ? '## 相手の参加者' : '## 参加者');
+    L.push(isDuel ? '## 参加者（A・B）' : (isVoice ? '## 相手の参加者' : '## 参加者'));
     L.push('');
-    rec.participants.forEach(function (p) {
-      var line = '- ' + p.name;
+    rec.participants.forEach(function (p, pi) {
+      var line = '- ' + (isDuel ? DUEL_KEYS[pi] + ': ' : '') + p.name;
       if (debate) line += '（立場: ' + (STANCES[p.stance] || '中立') + '）';
       if (oneLine(p.persona)) line += ' — ' + oneLine(p.persona);
       L.push(line);
@@ -1934,9 +2107,10 @@
       theme: rec.theme,
       mode: rec.mode,
       modeLabel: MODES[rec.mode].label,
-      type: rec.type === 'voice' ? 'voice' : 'text',
-      typeLabel: rec.type === 'voice' ? '音声対話' : 'テキスト会話',
-      voice: rec.type === 'voice' ? { name: rec.voiceName, model: rec.voiceModel } : null,
+      type: rec.type === 'voice' ? 'voice' : (rec.type === 'duel' ? 'duel' : 'text'),
+      typeLabel: typeLabelOf(rec),
+      voice: rec.type === 'voice' ? { name: rec.voiceName, model: rec.voiceModel }
+        : (rec.type === 'duel' ? { name: rec.voiceName, model: rec.voiceModel, voices: duelVoicesOf(rec) } : null),
       maxTurns: rec.turns,
       createdAt: new Date(rec.createdAt).toISOString(),
       participants: rec.participants.map(function (p) {
@@ -2029,7 +2203,7 @@
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendModerator(); }
   });
   els.theme.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); if (app.mode === 'voice') startVoice(); else startConversation(); }
+    if (e.key === 'Enter') { e.preventDefault(); if (app.mode === 'voice') startVoice(); else if (app.mode === 'duel') startDuel(); else startConversation(); }
   });
 
   // ---- 音声対話（GPT-Live）----
@@ -2064,6 +2238,7 @@
       els.voicePartner.appendChild(o);
     });
     els.voicePartner.value = prev !== '' && Number(prev) < participants.length ? prev : '0';
+    refreshDuelSelects();
   }
 
   function updateVoiceUi() {
@@ -2086,23 +2261,28 @@
   }
 
   function emptyLogText() {
+    if (app.mode === 'duel') return 'まだ議論がありません。テーマを入力して「議論を開始」を押すと、ここに文字起こしが表示されます。';
     return app.mode === 'voice'
       ? 'まだ会話がありません。「音声対話を開始」を押すと、ここに文字起こしが表示されます。'
       : 'まだ会話がありません。テーマを入力して「開始」を押してください。';
   }
 
   function setAppMode(mode) {
-    var next = mode === 'voice' ? 'voice' : 'text';
+    var next = mode === 'voice' ? 'voice' : (mode === 'duel' ? 'duel' : 'text');
     if (isBusy()) next = app.mode; // 実行中は切り替えない
     app.mode = next;
     els.appModeText.checked = next === 'text';
     els.appModeVoice.checked = next === 'voice';
+    els.appModeDuel.checked = next === 'duel';
     els.appModeTextLabel.classList.toggle('on', next === 'text');
     els.appModeVoiceLabel.classList.toggle('on', next === 'voice');
-    els.textTop.hidden = next === 'voice';
-    els.textBottom.hidden = next === 'voice';
+    els.appModeDuelLabel.classList.toggle('on', next === 'duel');
+    els.textTop.hidden = next !== 'text';
+    els.textBottom.hidden = next !== 'text';
     els.voiceControls.hidden = next !== 'voice';
+    els.duelControls.hidden = next !== 'duel';
     els.themeHintVoice.hidden = next !== 'voice';
+    els.themeHintDuel.hidden = next !== 'duel';
     var empty = document.getElementById('empty-log');
     if (empty) empty.textContent = emptyLogText();
     updateBadge();
@@ -2322,9 +2502,9 @@
   }
 
   // オファーSDPを送り、アンサーSDPを返す
-  function createLiveSession(s, vs, sdp, ctrl) {
+  function createLiveSession(s, vs, sdp, ctrl, sessionBody) {
     var body = {
-      session: {
+      session: sessionBody || {
         model: s.voiceModel || DEFAULT_VOICE_MODEL,
         instructions: buildVoiceInstructions(vs),
         audio: { output: { voice: vs.voiceName } }
@@ -2533,8 +2713,553 @@
     setVoiceStatus(voice.muted ? 'マイクをミュートしました' : 'ミュートを解除しました');
   }
 
+  // ---- AI同士の音声議論（2セッション。互いの出力音声を相手の入力へ中継） ----
+  function showDuelError(msg) { els.duelError.textContent = msg; els.duelError.hidden = false; }
+  function clearDuelError() { els.duelError.textContent = ''; els.duelError.hidden = true; }
+  function setDuelStatus(msg) { els.duelStatus.textContent = msg; }
+  function isDuelAlive(runId) { return duel.active && duel.runId === runId; }
+  function otherKey(key) { return key === 'A' ? 'B' : 'A'; }
+  function keyIdx(key) { return key === 'A' ? 0 : 1; }
+  function duelName(key) { return duel.session ? duel.session.snapshot[keyIdx(key)].name : ('参加者' + key); }
+  function duelErrPrefix(key) { return '【' + duelName(key) + '（セッション' + key + '）】'; }
+
+  function renderDuelOptions() {
+    var s = loadSettings();
+    [[els.duelVoiceA, s.duelVoiceA], [els.duelVoiceB, s.duelVoiceB]].forEach(function (pair) {
+      pair[0].innerHTML = '';
+      VOICE_NAMES.forEach(function (v) {
+        var o = document.createElement('option');
+        o.value = v;
+        o.textContent = v;
+        pair[0].appendChild(o);
+      });
+      pair[0].value = pair[1];
+    });
+  }
+
+  function duelOptionsFor(sel, value) {
+    sel.innerHTML = '';
+    participants.forEach(function (p, i) {
+      var o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = p.name.trim() || ('参加者' + (i + 1));
+      sel.appendChild(o);
+    });
+    sel.value = String(value);
+  }
+
+  // 参加者A・Bの選択欄。同一参加者は選べない（相手側で選択中の参加者は無効化）
+  function updateDuelOptionLock() {
+    var a = els.duelA.value, b = els.duelB.value;
+    Array.prototype.forEach.call(els.duelA.options, function (o) { o.disabled = o.value === b; });
+    Array.prototype.forEach.call(els.duelB.options, function (o) { o.disabled = o.value === a; });
+  }
+
+  function refreshDuelSelects() {
+    var n = participants.length;
+    var pa = els.duelA.value, pb = els.duelB.value;
+    var a = pa !== '' && Number(pa) < n ? Number(pa) : 0;
+    var b = pb !== '' && Number(pb) < n ? Number(pb) : 1;
+    if (b === a) b = a === 0 ? 1 : 0;
+    duelOptionsFor(els.duelA, a);
+    duelOptionsFor(els.duelB, b);
+    updateDuelOptionLock();
+  }
+
+  function onDuelPick(which) {
+    var a = Number(els.duelA.value), b = Number(els.duelB.value);
+    if (a === b) {
+      var other = 0;
+      while (other === (which === 'A' ? a : b)) other++;
+      if (which === 'A') b = other; else a = other;
+      els.duelA.value = String(a);
+      els.duelB.value = String(b);
+    }
+    updateDuelOptionLock();
+  }
+
+  function fmtClock(ms) {
+    var t = Math.max(0, Math.floor(ms / 1000));
+    return pad2(Math.floor(t / 60)) + ':' + pad2(t % 60);
+  }
+
+  function updateDuelMeter() {
+    if (!duel.session) return;
+    var elapsed = Math.max(0, Date.now() - duel.startedAt);
+    els.duelElapsed.textContent = fmtClock(elapsed);
+    els.duelRemaining.textContent = fmtClock(duel.limitMs - elapsed);
+    els.duelCost.textContent = '$' + (DUEL_COST_PER_MIN * 2 * (elapsed / 60000)).toFixed(3);
+  }
+
+  function updateDuelUi() {
+    var act = duel.active;
+    var pairs = [[els.duelConnA, duel.sess.A.phase], [els.duelConnB, duel.sess.B.phase]];
+    pairs.forEach(function (pr) {
+      pr[0].textContent = PHASE_LABEL[pr[1]];
+      pr[0].setAttribute('data-phase', pr[1]);
+    });
+    els.duelStart.disabled = act;
+    els.duelStop.disabled = !act || duel.phase === 'closing';
+    [els.duelA, els.duelB, els.duelVoiceA, els.duelVoiceB, els.duelFirst, els.duelMinutes].forEach(function (el) { el.disabled = act; });
+    setSettingsEditable(!isBusy());
+    updateControls();
+    updateHistoryControls();
+    updateSummaryBtn();
+    updateExportButtons();
+  }
+
+  function setDuelPhase(key, ph) {
+    duel.sess[key].phase = ph;
+    updateDuelUi();
+  }
+
+  function clearDuelScript() {
+    duel.scriptTimers.forEach(function (t) { clearTimeout(t); });
+    duel.scriptTimers = [];
+  }
+
+  function clearDuelTimers() {
+    clearDuelScript();
+    if (duel.startTimer) { clearTimeout(duel.startTimer); duel.startTimer = null; }
+    if (duel.limitTimer) { clearTimeout(duel.limitTimer); duel.limitTimer = null; }
+    if (duel.tickTimer) { clearInterval(duel.tickTimer); duel.tickTimer = null; }
+    if (duel.closeTimer) { clearTimeout(duel.closeTimer); duel.closeTimer = null; }
+    DUEL_KEYS.forEach(function (k) {
+      var ss = duel.sess[k];
+      if (ss.connTimer) { clearTimeout(ss.connTimer); ss.connTimer = null; }
+    });
+  }
+
+  // WebRTC接続・音声中継（Web Audio）・音声出力を確実に解放する
+  function teardownDuelMedia() {
+    DUEL_KEYS.forEach(function (k) {
+      var ss = duel.sess[k];
+      var pc = ss.pc, dc = ss.dc, audio = ss.audioEl, src = ss.src;
+      ss.pc = null; ss.dc = null; ss.audioEl = null; ss.src = null;
+      if (src) { try { src.disconnect(); } catch (e) { /* 無視 */ } }
+      try {
+        if (pc && pc.getSenders) pc.getSenders().forEach(function (sd) { if (sd.track) sd.track.stop(); });
+      } catch (e) { /* 無視 */ }
+      if (dc) { dc.onmessage = null; dc.onclose = null; try { dc.close(); } catch (e) { /* 無視 */ } }
+      if (pc) { pc.ontrack = null; pc.onconnectionstatechange = null; try { pc.close(); } catch (e) { /* 無視 */ } }
+      if (audio) { try { audio.pause(); audio.srcObject = null; } catch (e) { /* 無視 */ } }
+    });
+    var d = duel.inDest, ctx = duel.ctx;
+    duel.inDest = null; duel.ctx = null;
+    if (d) {
+      DUEL_KEYS.forEach(function (k) {
+        try { d[k].stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* 無視 */ }
+      });
+    }
+    if (ctx) { try { ctx.close(); } catch (e) { /* 無視 */ } }
+  }
+
+  // 両セッションを終了して「未接続」に戻す。履歴へ保存し、UIを元に戻す。
+  function finalizeDuel(opts) {
+    if (!duel.active) return;
+    opts = opts || {};
+    var reason = duel.endReason;
+    duel.active = false;
+    duel.runId += 1; // 進行中の非同期処理を無効化
+    clearDuelTimers();
+    DUEL_KEYS.forEach(function (k) {
+      var ss = duel.sess[k];
+      if (ss.abort) { try { ss.abort.abort(); } catch (e) { /* 無視 */ } ss.abort = null; }
+    });
+    teardownDuelMedia();
+    duel.phase = 'idle';
+    DUEL_KEYS.forEach(function (k) { duel.sess[k].phase = 'idle'; });
+    duel.cur = null;
+    updateDuelMeter();
+    var ds = duel.session;
+    if (ds) saveHistory(ds); // 吹き出しがあれば履歴に保存（エラー終了でも保存）
+    updateDuelUi();
+    if (opts.error) {
+      addNotice('エラーのため音声議論を終了しました');
+      showDuelError(opts.error);
+      setDuelStatus('エラーのため両セッションを終了しました');
+    } else if (reason === 'limit') {
+      addNotice(DUEL_LIMIT_MESSAGE);
+      setDuelStatus(DUEL_LIMIT_MESSAGE);
+    } else {
+      addNotice('音声議論を終了しました');
+      setDuelStatus(opts.status || '議論を停止しました（両セッションを終了しました）');
+    }
+  }
+
+  function sendDuel(key, obj) {
+    var dc = duel.sess[key].dc;
+    if (dc && dc.readyState === 'open') {
+      try { dc.send(JSON.stringify(obj)); return true; } catch (e) { /* 無視 */ }
+    }
+    return false;
+  }
+
+  function buildDuelInstructions(ds, key) {
+    var i = keyIdx(key);
+    var me = ds.snapshot[i], other = ds.snapshot[1 - i];
+    var first = ds.first === key;
+    return 'あなたは「' + me.name + '」という名前のAIキャラクターとして、もう一人のAI「' + other.name + '」と音声で議論しています。\n' +
+      '【あなたの性格・立場】\n' + (me.persona.trim() || '（指定なし）') + '\n\n' +
+      '【議論の相手】\n' + other.name + (other.persona.trim() ? '（' + other.persona.trim() + '）' : '') + '\n\n' +
+      '【議論のテーマ】\n' + ds.theme + '\n\n' +
+      '【ルール】\n' +
+      '- 日本語で話す。\n' +
+      '- 1回の発話は短く、2〜3文程度にする。\n' +
+      '- 相手の発言をよく聞き、自分の性格・立場に沿って応答し、議論を前に進める。\n' +
+      (first ? '- あなたが議論の口火を切る。テーマについて最初の主張を述べる。\n' : '- 相手が話し始めるのを待ち、その発言を受けて応答する。\n') +
+      '- 名前の接頭辞は付けず、話す内容だけを出力する。';
+  }
+
+  function duelSessionBody(ds, s, key) {
+    var body = {
+      model: s.voiceModel || DEFAULT_VOICE_MODEL,
+      instructions: buildDuelInstructions(ds, key),
+      audio: { output: { voice: ds.voices[key] } }
+    };
+    if (ds.first === key) {
+      // 最初の話者のセッションにのみ、議論の口火を切らせる初期メッセージを渡す
+      body.input = [{
+        role: 'user',
+        content: '議論を始めましょう。テーマは『' + ds.theme + '』です。' + ds.snapshot[keyIdx(key)].name + 'さんから、最初の主張を述べて口火を切ってください。'
+      }];
+    }
+    return body;
+  }
+
+  // ---- 文字起こしの処理（実接続・デモ・テスト注入で共通） ----
+  function addDuelTranscript(key, ev) {
+    var ds = duel.session;
+    var d = ev.delta;
+    if (!ds || typeof d !== 'string' || d === '') return;
+    var st = typeof ev.start_ms === 'number' ? ev.start_ms : null;
+    var en = typeof ev.end_ms === 'number' ? ev.end_ms : null;
+    var cur = duel.cur;
+    // 話者が切り替わった、または同じ話者で直前の end_ms から 1500ms 以上空いたら新しい吹き出し
+    var fresh = !cur || cur.key !== key ||
+      (st !== null && cur.endMs !== null && st - cur.endMs >= BUBBLE_GAP_MS);
+    if (fresh) {
+      var idx = keyIdx(key);
+      var p = ds.snapshot[idx];
+      var number = ds.history.length + 1;
+      var entry = { kind: 'speech', idx: idx, name: p.name, text: d, number: number };
+      var el = addBubble(p, idx, number, d, 'speech');
+      ds.history.push(entry);
+      duel.cur = { key: key, el: el, entry: entry, endMs: en };
+    } else {
+      cur.entry.text += d;
+      var body = cur.el.querySelector('.body');
+      if (body) body.textContent = cur.entry.text;
+      if (en !== null) cur.endMs = en;
+      scrollLogToBottom();
+    }
+    updateExportButtons();
+  }
+
+  function setDuelSessionLive(key) {
+    var ss = duel.sess[key];
+    if (ss.phase !== 'connecting') return;
+    if (ss.connTimer) { clearTimeout(ss.connTimer); ss.connTimer = null; }
+    ss.phase = 'live';
+    var bothLive = DUEL_KEYS.every(function (k) { return duel.sess[k].phase === 'live'; });
+    if (bothLive && duel.phase === 'connecting') {
+      duel.phase = 'live';
+      setDuelStatus(duel.demo
+        ? '議論中（音声デモ）。擬似的な文字起こしを表示しています。'
+        : '議論中。スピーカーから2人の声が聞こえます。');
+      if (duel.demo && !duel.injected) scheduleDuelDemo(duel.runId);
+    }
+    updateDuelUi();
+  }
+
+  function handleDuelEvent(key, ev) {
+    if (!duel.active || !ev || typeof ev !== 'object') return;
+    switch (ev.type) {
+      case 'session.started':
+        setDuelSessionLive(key);
+        break;
+      case 'session.output_transcript.delta':
+        addDuelTranscript(key, ev);
+        break;
+      case 'session.input_transcript.delta':
+        break; // 相手の声の文字起こし。吹き出しは各参加者の output_transcript だけで作るため無視する
+      case 'session.closed':
+        if (duel.phase === 'closing') {
+          duel.sess[key].closed = true;
+          if (DUEL_KEYS.every(function (k) { return duel.sess[k].closed; })) finalizeDuel();
+        } else {
+          finalizeDuel({ status: duelName(key) + '（セッション' + key + '）が終了したため、両セッションを終了しました' });
+        }
+        break;
+      case 'error':
+        finalizeDuel({ error: duelErrPrefix(key) + voiceErrorText(ev) });
+        break;
+      default:
+        break;
+    }
+  }
+
+  // ---- 音声デモモード（API・マイクを使わない擬似議論。決定的） ----
+  function duelDemoTurn(ds, n) {
+    var key = (n % 2 === 0) ? ds.first : otherKey(ds.first);
+    var p = ds.snapshot[keyIdx(key)];
+    var base = Math.floor(n / 2) * 6000;
+    return {
+      key: key,
+      d1: { type: 'session.output_transcript.delta', delta: '[デモ] ' + p.name + '（発言 #' + (n + 1) + '）: 『' + ds.theme + '』について、', start_ms: base, end_ms: base + 900 },
+      d2: { type: 'session.output_transcript.delta', delta: DEMO_TEMPLATES[n % DEMO_TEMPLATES.length], start_ms: base + 900, end_ms: base + 3200 }
+    };
+  }
+
+  function scheduleDuelDemo(runId) {
+    var ds = duel.session;
+    function step(n) {
+      if (!isDuelAlive(runId) || duel.phase !== 'live') return;
+      var t = duelDemoTurn(ds, n);
+      handleDuelEvent(t.key, t.d1);
+      duel.scriptTimers.push(setTimeout(function () {
+        if (!isDuelAlive(runId) || duel.phase !== 'live') return;
+        handleDuelEvent(t.key, t.d2);
+      }, 400));
+      duel.scriptTimers.push(setTimeout(function () { step(n + 1); }, 2400));
+    }
+    duel.scriptTimers.push(setTimeout(function () { step(0); }, 700));
+  }
+
+  // ---- 実接続（セッションごとに WebRTC + POST /v1/live/sessions） ----
+  function startDuelSession(key, ds, s, runId) {
+    function alive() { return isDuelAlive(runId); }
+    var ss = duel.sess[key];
+    var ctx = duel.ctx, inDest = duel.inDest;
+    var ctrl = new AbortController();
+    ss.abort = ctrl;
+    var pc = null;
+
+    function fail(err) {
+      if (err === VOICE_CANCEL || !alive()) return;
+      finalizeDuel({ error: duelErrPrefix(key) + (err instanceof ApiError ? err.userMessage
+        : '接続に失敗しました' + (err && err.message ? '（' + err.message + '）' : '') + '。') });
+    }
+
+    Promise.resolve().then(function () {
+      pc = new RTCPeerConnection();
+      ss.pc = pc;
+
+      // 相手の出力音声は Web Audio 経由で「相手セッションの入力」へ中継し、同時にスピーカーでも再生する
+      var audio = new Audio();
+      audio.autoplay = true;
+      audio.muted = true; // 再生は Web Audio 側で行う（Chromium で WebRTC の音声を Web Audio に流すには要素への接続が必要）
+      ss.audioEl = audio;
+      pc.ontrack = function (e) {
+        var st = e.streams && e.streams[0];
+        if (!st) return;
+        audio.srcObject = st;
+        var pr = audio.play ? audio.play() : null;
+        if (pr && pr.catch) pr.catch(function () { /* 自動再生の制限は無視 */ });
+        try {
+          var src = ctx.createMediaStreamSource(st);
+          src.connect(inDest[otherKey(key)]);
+          src.connect(ctx.destination);
+          ss.src = src;
+        } catch (err) { /* 中継に失敗しても接続自体は継続 */ }
+      };
+      pc.onconnectionstatechange = function () {
+        if (!alive() || pc.connectionState !== 'failed') return;
+        finalizeDuel({ error: duelErrPrefix(key) + (ss.phase === 'connecting'
+          ? '接続に失敗しました（WebRTC接続を確立できませんでした）。'
+          : '接続が切断されました。') });
+      };
+
+      // マイクは使わず、相手の声を流し込むための（最初は無音の）出力ストリームを入力トラックにする
+      var tracks = inDest[key].stream.getAudioTracks();
+      tracks.forEach(function (t) { pc.addTrack(t, inDest[key].stream); });
+      if (!tracks.length) pc.addTransceiver('audio', { direction: 'sendrecv' });
+
+      var dc = pc.createDataChannel('oai-events');
+      ss.dc = dc;
+      dc.onmessage = function (m) {
+        if (!alive()) return;
+        var ev = null;
+        try { ev = JSON.parse(m.data); } catch (e) { return; }
+        handleDuelEvent(key, ev);
+      };
+      dc.onclose = function () {
+        if (!alive()) return;
+        if (duel.phase === 'closing') {
+          ss.closed = true;
+          if (DUEL_KEYS.every(function (k) { return duel.sess[k].closed || !duel.sess[k].dc; })) finalizeDuel();
+        } else {
+          finalizeDuel({ error: duelErrPrefix(key) + '接続が切断されました。' });
+        }
+      };
+
+      return pc.createOffer().then(function (offer) { return pc.setLocalDescription(offer); })
+        .then(function () { return waitIceComplete(pc, 5000); });
+    }).then(function () {
+      if (!alive()) throw VOICE_CANCEL;
+      var sdp = pc.localDescription && pc.localDescription.sdp;
+      if (!sdp) throw new ApiError('接続に失敗しました（オファーSDPを生成できませんでした）。');
+      return createLiveSession(s, ds, sdp, ctrl, duelSessionBody(ds, s, key));
+    }).then(function (answerSdp) {
+      if (!alive()) throw VOICE_CANCEL;
+      // 片方のPOSTが失敗していないか確認できるよう、両セッションのPOST成功をそろえてからアンサーを適用する
+      duel.gate[key].resolve();
+      return Promise.all([duel.gate.A.promise, duel.gate.B.promise]).then(function () {
+        if (!alive()) throw VOICE_CANCEL;
+        return pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+      }).then(null, function (e) {
+        if (e === VOICE_CANCEL) throw e;
+        throw new ApiError('接続に失敗しました（応答のSDPを適用できませんでした）。');
+      });
+    }).then(function () {
+      if (!alive()) throw VOICE_CANCEL;
+      ss.connTimer = setTimeout(function () {
+        ss.connTimer = null;
+        if (alive() && ss.phase === 'connecting') {
+          finalizeDuel({ error: duelErrPrefix(key) + '接続に失敗しました（セッションの開始を確認できませんでした）。もう一度お試しください。' });
+        }
+      }, 15000);
+    }).then(null, fail);
+  }
+
+  function startDuelReal(ds, s) {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    var ctx = null;
+    try { ctx = new AC(); } catch (e) { ctx = null; }
+    if (!ctx) {
+      finalizeDuel({ error: '接続に失敗しました（このブラウザは音声の中継に対応していません）。' });
+      return;
+    }
+    duel.ctx = ctx;
+    try { if (ctx.state === 'suspended') ctx.resume(); } catch (e) { /* 無視 */ }
+    duel.inDest = { A: ctx.createMediaStreamDestination(), B: ctx.createMediaStreamDestination() };
+    var runId = duel.runId;
+    duel.gate = {};
+    DUEL_KEYS.forEach(function (k) {
+      var g = {};
+      g.promise = new Promise(function (resolve) { g.resolve = resolve; });
+      duel.gate[k] = g;
+    });
+    DUEL_KEYS.forEach(function (k) { startDuelSession(k, ds, s, runId); });
+  }
+
+  function validateDuel() {
+    var errs = [];
+    if (!els.theme.value.trim()) errs.push('テーマを入力してください');
+    var a = participants[Number(els.duelA.value)], b = participants[Number(els.duelB.value)];
+    if (!a || !b || els.duelA.value === els.duelB.value) errs.push('参加者AとBには異なる参加者を選んでください');
+    else if (!a.name.trim() || !b.name.trim()) errs.push('参加者の名前を入力してください');
+    if (els.duelVoiceA.value === els.duelVoiceB.value) errs.push('参加者ごとに異なる声を選んでください');
+    var raw = String(els.duelMinutes.value).trim();
+    var mins = /^\d+$/.test(raw) ? parseInt(raw, 10) : NaN;
+    if (!(mins >= DUEL_MIN_MINUTES && mins <= DUEL_MAX_MINUTES)) errs.push('制限時間は1〜30の整数（分）で入力してください');
+    return { errs: errs, a: a, b: b, minutes: mins };
+  }
+
+  function startDuel() {
+    if (isBusy()) return;
+    clearDuelError();
+    clearVoiceError();
+    clearError();
+    var v = validateDuel();
+    if (v.errs.length) { showDuelError(v.errs.join('\n')); return; }
+    var s = loadSettings();
+    var demo = isVoiceDemo(s);
+    if (!demo && !s.voiceKey) {
+      showDuelError('音声用のOpenAI APIキーを設定してください（「設定」から入力するか、デモモードをONにしてください）');
+      return;
+    }
+    var voices = { A: els.duelVoiceA.value, B: els.duelVoiceB.value };
+    s.duelVoiceA = voices.A;
+    s.duelVoiceB = voices.B;
+    persistSettings(s);
+    var first = els.duelFirst.value === 'B' ? 'B' : 'A';
+    var ds = {
+      id: newId(), type: 'duel', startedAt: Date.now(),
+      snapshot: [v.a, v.b].map(function (p) {
+        return { name: p.name.trim(), persona: p.persona, color: p.color, model: '', stance: 'neutral' };
+      }),
+      theme: els.theme.value.trim(), turns: 0, mode: 'free', history: [],
+      voiceName: voices.A + ' / ' + voices.B, voiceModel: s.voiceModel || DEFAULT_VOICE_MODEL,
+      voices: voices, first: first
+    };
+
+    duel.active = true;
+    duel.phase = 'connecting';
+    duel.demo = demo;
+    duel.runId += 1;
+    duel.injected = false;
+    duel.endReason = '';
+    duel.cur = null;
+    duel.session = ds;
+    duel.startedAt = Date.now();
+    duel.limitMs = v.minutes * 60000;
+    DUEL_KEYS.forEach(function (k) { duel.sess[k] = newDuelSess(); duel.sess[k].phase = 'connecting'; });
+    state.session = ds;
+    setViewed(null);
+    clearLog();
+    addNotice(demo ? '音声デモモードで議論を開始しました（擬似的な文字起こしを表示します）' : 'GPT-Live に接続しています（セッションA・B）…');
+    setDuelStatus(demo ? '接続中（音声デモ）…' : '2つのセッションに接続しています…');
+    updateDuelMeter();
+    updateDuelUi();
+    var runId = duel.runId;
+    duel.tickTimer = setInterval(function () { if (isDuelAlive(runId)) updateDuelMeter(); }, 1000);
+    duel.limitTimer = setTimeout(function () {
+      duel.limitTimer = null;
+      if (isDuelAlive(runId)) requestDuelClose('limit');
+    }, duel.limitMs);
+    if (demo) {
+      duel.startTimer = setTimeout(function () {
+        duel.startTimer = null;
+        if (!isDuelAlive(runId)) return;
+        handleDuelEvent('A', { type: 'session.started' });
+        handleDuelEvent('B', { type: 'session.started' });
+      }, 600);
+    } else {
+      startDuelReal(ds, s);
+    }
+  }
+
+  // 停止ボタン・制限時間による終了。reason: 'stop' / 'limit'
+  function requestDuelClose(reason) {
+    if (!duel.active || duel.phase === 'closing') return;
+    duel.endReason = reason;
+    clearDuelScript();
+    if (duel.startTimer) { clearTimeout(duel.startTimer); duel.startTimer = null; }
+    if (duel.limitTimer) { clearTimeout(duel.limitTimer); duel.limitTimer = null; }
+    var runId = duel.runId;
+    var anyOpen = DUEL_KEYS.some(function (k) { var dc = duel.sess[k].dc; return dc && dc.readyState === 'open'; });
+    if (duel.demo || !anyOpen) { finalizeDuel(); return; }
+    // 実接続: 開いているデータチャネルへ session.close を送り、session.closed を待つ
+    duel.phase = 'closing';
+    DUEL_KEYS.forEach(function (k) {
+      duel.sess[k].phase = 'closing';
+      if (!sendDuel(k, { type: 'session.close' })) duel.sess[k].closed = true;
+    });
+    updateDuelUi();
+    setDuelStatus('終了処理中…');
+    if (DUEL_KEYS.every(function (k) { return duel.sess[k].closed; })) { finalizeDuel(); return; }
+    duel.closeTimer = setTimeout(function () {
+      duel.closeTimer = null;
+      if (isDuelAlive(runId)) finalizeDuel();
+    }, 3000);
+  }
+
+  els.duelStart.addEventListener('click', startDuel);
+  els.duelStop.addEventListener('click', function () { requestDuelClose('stop'); });
+  els.duelA.addEventListener('change', function () { onDuelPick('A'); });
+  els.duelB.addEventListener('change', function () { onDuelPick('B'); });
+  [[els.duelVoiceA, 'duelVoiceA'], [els.duelVoiceB, 'duelVoiceB']].forEach(function (pr) {
+    pr[0].addEventListener('change', function () {
+      var s = loadSettings();
+      s[pr[1]] = pr[0].value;
+      persistSettings(s);
+    });
+  });
+
   els.appModeText.addEventListener('change', function () { setAppMode('text'); });
   els.appModeVoice.addEventListener('change', function () { setAppMode('voice'); });
+  els.appModeDuel.addEventListener('change', function () { setAppMode('duel'); });
   els.voiceStart.addEventListener('click', startVoice);
   els.voiceEnd.addEventListener('click', endVoice);
   els.voiceMute.addEventListener('click', toggleVoiceMute);
@@ -2547,7 +3272,19 @@
   // テスト用フック: サーバーイベントと同じ形のオブジェクトを、受信時と同じ処理に通す
   window.aiTalkArenaVoice = {
     injectEvent: function (sessionKey, event) {
-      if (sessionKey !== 'main' || !voice.active || !event || typeof event !== 'object') return false;
+      if (!event || typeof event !== 'object') return false;
+      if (sessionKey === 'A' || sessionKey === 'B') {
+        if (!duel.active) return false;
+        if (!duel.injected) {
+          // 擬似イベントを注入した時点で、デモの自動再生を止めて吹き出しを区切る（注入イベントと混ざらないように）
+          duel.injected = true;
+          clearDuelScript();
+          duel.cur = null;
+        }
+        handleDuelEvent(sessionKey, event);
+        return true;
+      }
+      if (sessionKey !== 'main' || !voice.active) return false;
       if (!voice.injected) {
         // 擬似イベントを注入した時点で、デモの自動再生を止めて吹き出しを区切る（注入イベントと混ざらないように）
         voice.injected = true;
@@ -2557,8 +3294,9 @@
       handleVoiceEvent(event);
       return true;
     },
-    isActive: function () { return voice.active; },
-    getPhase: function () { return voice.phase; }
+    isActive: function () { return voice.active || duel.active; },
+    getPhase: function () { return duel.active ? duel.phase : voice.phase; },
+    getDuelPhases: function () { return { A: duel.sess.A.phase, B: duel.sess.B.phase }; }
   };
 
   renderPresets();
@@ -2566,9 +3304,11 @@
   renderParticipants();
   applyModeUi();
   renderVoiceOptions();
+  renderDuelOptions();
   fillSettingsForm();
   updateBadge();
   updateVoiceUi();
+  updateDuelUi();
   updatePauseUi();
   updateSummaryBtn();
   loadHistory();
