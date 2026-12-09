@@ -1,0 +1,1853 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Talk Arena - AI同士の会話・議論アプリ</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #f4f5f9;
+    --panel: #ffffff;
+    --text: #1f2430;
+    --muted: #667085;
+    --border: #d9dde7;
+    --accent: #3b5bdb;
+    --danger: #c92a2a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+  header.app-header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  header.app-header h1 { margin: 0; font-size: 1.3rem; }
+  header.app-header .sub { color: var(--muted); font-size: 0.85rem; }
+  .mode-badge {
+    margin-left: auto;
+    background: #fff4e6;
+    color: #d9480f;
+    border: 1px solid #ffa94d;
+    border-radius: 999px;
+    padding: 2px 12px;
+    font-weight: bold;
+    font-size: 0.9rem;
+  }
+  main {
+    display: grid;
+    grid-template-columns: minmax(280px, 400px) 1fr;
+    gap: 16px;
+    padding: 16px 20px;
+    max-width: 1280px;
+    margin: 0 auto;
+  }
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; padding: 12px; }
+  }
+  section.panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    min-width: 0;
+  }
+  section.panel h2 { margin: 0 0 10px; font-size: 1.05rem; }
+  label { display: block; font-size: 0.88rem; font-weight: bold; margin: 10px 0 4px; }
+  input[type="text"], input[type="number"], textarea {
+    width: 100%;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font: inherit;
+    background: #fff;
+  }
+  textarea { resize: vertical; min-height: 70px; }
+  input:disabled, textarea:disabled { background: #eef0f5; color: var(--muted); }
+  .hint { color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
+  .participant {
+    border: 1px solid var(--border);
+    border-left-width: 6px;
+    border-radius: 8px;
+    padding: 4px 10px 10px;
+    margin-top: 10px;
+  }
+  .buttons { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  button {
+    font: inherit;
+    padding: 8px 20px;
+    border-radius: 6px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+  }
+  button.secondary { background: #fff; color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .error {
+    color: var(--danger);
+    background: #fff5f5;
+    border: 1px solid #ffc9c9;
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin-top: 10px;
+    font-size: 0.9rem;
+  }
+  .error[hidden] { display: none; }
+  .status { margin-top: 8px; font-size: 0.9rem; color: var(--muted); min-height: 1.4em; }
+  .log-panel { display: flex; flex-direction: column; }
+  #log {
+    height: 65vh;
+    min-height: 320px;
+    overflow-y: auto;
+    padding: 8px;
+    background: #f8f9fc;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .empty-log { color: var(--muted); text-align: center; margin-top: 40px; }
+  .bubble {
+    max-width: 88%;
+    margin: 8px 0;
+    padding: 8px 12px;
+    border-radius: 12px;
+    border: 2px solid var(--c, #888);
+    background: #fff;
+    overflow-wrap: anywhere;
+  }
+  .bubble.alt { margin-left: auto; }
+  .bubble .meta { display: flex; gap: 8px; align-items: baseline; font-size: 0.82rem; margin-bottom: 2px; }
+  .bubble .name { font-weight: bold; color: var(--c, #333); }
+  .bubble .num { color: var(--muted); }
+  .bubble .body { white-space: pre-wrap; }
+  .thinking {
+    margin: 8px 0;
+    padding: 6px 12px;
+    color: var(--muted);
+    font-style: italic;
+    border: 1px dashed var(--border);
+    border-radius: 12px;
+    display: inline-block;
+    background: #fff;
+  }
+  .notice {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.88rem;
+    margin: 10px 0;
+  }
+  .mode-badge.api { background: #ebfbee; color: #2b8a3e; border-color: #8ce99a; }
+  .mode-badge.warn { background: #fff5f5; color: var(--danger); border-color: #ffa8a8; }
+  #settings-btn { padding: 4px 14px; }
+  #settings-panel {
+    max-width: 1280px;
+    margin: 12px auto 0;
+    padding: 0 20px;
+  }
+  #settings-panel[hidden] { display: none; }
+  #settings-panel section.panel { max-width: 640px; }
+  select {
+    width: 100%;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font: inherit;
+    background: #fff;
+  }
+  select:disabled { background: #eef0f5; color: var(--muted); }
+  .key-row { display: flex; gap: 8px; }
+  .key-row input { flex: 1; min-width: 0; }
+  .key-row button { padding: 6px 14px; }
+  .check-row { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-weight: bold; font-size: 0.9rem; }
+  .check-row input { width: auto; margin: 0; }
+  .notice-box {
+    background: #fff9db;
+    border: 1px solid #ffec99;
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin-top: 12px;
+    font-size: 0.82rem;
+  }
+  .ok-msg { color: #2b8a3e; font-size: 0.9rem; margin-top: 8px; min-height: 1.4em; }
+  button.danger { background: #fff; color: var(--danger); border-color: var(--danger); }
+  .preset-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .preset-row button { padding: 5px 12px; font-size: 0.88rem; }
+  .p-head { display: flex; align-items: flex-end; gap: 8px; }
+  .p-head > div { flex: 1; min-width: 0; }
+  .p-head button { padding: 6px 12px; }
+  .p-row { display: flex; gap: 8px; align-items: flex-end; }
+  .p-row > div { flex: 1; min-width: 0; }
+  .p-row > div.narrow { flex: 0 0 64px; }
+  input[type="color"] { width: 100%; height: 34px; padding: 2px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+  input[type="color"]:disabled { opacity: 0.5; }
+  .stance-row[hidden] { display: none; }
+  .moderator-box { margin-top: 14px; padding-top: 4px; border-top: 1px dashed var(--border); }
+  .bubble.moderator {
+    --c: #495057;
+    background: #f1f3f5;
+    border-style: dashed;
+    margin-left: auto;
+    margin-right: auto;
+    max-width: 92%;
+  }
+  .bubble.summary {
+    --c: #0b7285;
+    background: #e3fafc;
+    margin-left: auto;
+    margin-right: auto;
+    max-width: 96%;
+  }
+  .right-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .export-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+  .export-bar button { padding: 6px 14px; font-size: 0.88rem; }
+  .view-banner {
+    background: #e7f5ff;
+    border: 1px solid #a5d8ff;
+    color: #1864ab;
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    font-size: 0.88rem;
+    overflow-wrap: anywhere;
+  }
+  .view-banner[hidden] { display: none; }
+  .history-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .history-head h2 { margin: 0; }
+  .history-head button { padding: 5px 12px; font-size: 0.85rem; }
+  .history-list { list-style: none; margin: 10px 0 0; padding: 0; max-height: 320px; overflow-y: auto; }
+  .history-item { display: flex; gap: 8px; align-items: stretch; margin-bottom: 8px; }
+  .history-item .history-main {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    background: #fff;
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 8px 12px;
+    display: block;
+  }
+  .history-item.active .history-main { border-color: var(--accent); background: #edf2ff; }
+  .history-item .history-main:disabled { opacity: 0.6; }
+  .history-item .h-theme { display: block; font-weight: bold; overflow-wrap: anywhere; }
+  .history-item .h-meta { display: block; font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
+  .history-item .history-del { padding: 6px 12px; align-self: center; }
+  .history-empty { color: var(--muted); font-size: 0.9rem; margin-top: 10px; }
+  .history-empty[hidden] { display: none; }
+  @media (max-width: 760px) {
+    header.app-header { padding: 10px 12px; }
+    header.app-header .sub { flex-basis: 100%; }
+    .mode-badge { margin-left: 0; }
+    #settings-panel { padding: 0 12px; }
+    #log { height: 55vh; min-height: 260px; }
+    button { min-height: 40px; }
+    .bubble { max-width: 96%; }
+    .history-item { flex-wrap: wrap; }
+    .history-item .history-main { flex-basis: 100%; }
+    .history-item .history-del { margin-left: auto; }
+  }
+</style>
+</head>
+<body>
+<header class="app-header">
+  <h1>AI Talk Arena</h1>
+  <span class="sub">AI同士の会話・議論を観戦しよう</span>
+  <span class="mode-badge" id="mode-badge">デモモード（APIは呼び出しません）</span>
+  <button type="button" id="settings-btn" class="secondary" aria-expanded="false" aria-controls="settings-panel">設定</button>
+</header>
+
+<div id="settings-panel" hidden>
+  <section class="panel" aria-label="API接続設定">
+    <h2>API接続設定</h2>
+
+    <label for="provider">プロバイダ</label>
+    <select id="provider">
+      <option value="anthropic">Anthropic</option>
+      <option value="openai">OpenAI互換</option>
+    </select>
+
+    <label for="api-key">APIキー</label>
+    <div class="key-row">
+      <input type="password" id="api-key" placeholder="APIキーを入力" autocomplete="new-password" spellcheck="false">
+      <button type="button" id="toggle-key" class="secondary" aria-pressed="false">表示</button>
+    </div>
+
+    <label for="model">モデル名</label>
+    <input type="text" id="model" placeholder="例: claude-sonnet-5-5" autocomplete="off" spellcheck="false">
+
+    <div id="base-url-row" hidden>
+      <label for="base-url">ベースURL</label>
+      <input type="text" id="base-url" placeholder="例: https://api.openai.com/v1" autocomplete="off" spellcheck="false">
+      <div class="hint">「ベースURL/chat/completions」にリクエストします。</div>
+    </div>
+
+    <div class="check-row">
+      <input type="checkbox" id="demo-toggle">
+      <label for="demo-toggle" style="margin:0;">デモモード（APIを呼び出さずダミー応答で動作）</label>
+    </div>
+    <div class="hint">チェックを外すと、設定したAPIキーで実際にAPIを呼び出します。未設定のままにすると、APIキーが無い間は自動でデモモードになります。</div>
+
+    <div class="notice-box">キーはこのブラウザ内にのみ保存されます（ブラウザのローカルストレージ）。共有PCでは使用後に「APIキーを削除」してください。</div>
+
+    <div class="buttons">
+      <button type="button" id="save-settings">保存</button>
+      <button type="button" id="delete-key" class="danger">APIキーを削除</button>
+      <button type="button" id="close-settings" class="secondary">閉じる</button>
+    </div>
+    <div class="ok-msg" id="settings-msg" role="status"></div>
+  </section>
+</div>
+
+<main>
+  <section class="panel" aria-label="会話の設定">
+    <h2>会話の設定</h2>
+
+    <label for="theme">テーマ</label>
+    <input type="text" id="theme" placeholder="例: 人工知能は人間の仕事を奪うか" autocomplete="off">
+
+    <label for="max-turns">最大ターン数</label>
+    <input type="number" id="max-turns" value="6" min="1" max="50" step="1" inputmode="numeric">
+    <div class="hint">1〜50の整数（既定値 6）</div>
+
+    <label for="mode">会話モード</label>
+    <select id="mode">
+      <option value="free">自由会話</option>
+      <option value="debate">ディベート</option>
+      <option value="brainstorm">ブレインストーミング</option>
+    </select>
+    <div class="hint" id="mode-hint"></div>
+
+    <div class="check-row">
+      <input type="checkbox" id="summary-toggle">
+      <label for="summary-toggle" style="margin:0;">まとめを生成する（会話終了時に自動で追加）</label>
+    </div>
+
+    <label id="preset-label">プリセット</label>
+    <div class="preset-row" id="presets" role="group" aria-labelledby="preset-label"></div>
+    <div class="hint">クリックするとテーマ・会話モード・参加者がまとめて入力されます。</div>
+
+    <h2 style="margin-top:18px;">参加者</h2>
+    <div id="participants"></div>
+    <div class="buttons" style="margin-top:10px;">
+      <button type="button" id="add-participant" class="secondary">参加者を追加</button>
+    </div>
+    <div class="hint" id="participant-hint">参加者は2〜4人です。</div>
+
+    <div class="buttons">
+      <button type="button" id="start-btn">開始</button>
+      <button type="button" id="stop-btn" class="secondary" disabled>停止</button>
+      <button type="button" id="pause-btn" class="secondary" disabled>一時停止</button>
+      <button type="button" id="retry-btn" class="secondary" hidden>再試行</button>
+      <button type="button" id="summary-btn" class="secondary" disabled>まとめを生成</button>
+    </div>
+    <div class="error" id="error" role="alert" hidden></div>
+    <div class="status" id="status" role="status"></div>
+
+    <div class="moderator-box">
+      <label for="moderator-input">司会者として発言</label>
+      <div class="key-row">
+        <input type="text" id="moderator-input" placeholder="一時停止中にメッセージを入力できます" autocomplete="off" disabled>
+        <button type="button" id="moderator-send" disabled>送信</button>
+      </div>
+      <div class="hint">「一時停止」中に送信すると、司会者の発言として会話に挿入され、再開後の発言に反映されます（ターン数には含まれません）。</div>
+    </div>
+  </section>
+
+  <div class="right-col">
+    <section class="panel log-panel" aria-label="会話ログ">
+      <h2>会話ログ</h2>
+      <div class="view-banner" id="view-banner" hidden></div>
+      <div class="export-bar" role="group" aria-label="エクスポート">
+        <button type="button" id="export-md" class="secondary" disabled>Markdownでダウンロード</button>
+        <button type="button" id="export-json" class="secondary" disabled>JSONでダウンロード</button>
+        <button type="button" id="export-copy" class="secondary" disabled>コピー</button>
+      </div>
+      <div class="ok-msg" id="export-msg" role="status"></div>
+      <div id="log" aria-live="polite">
+        <div class="empty-log" id="empty-log">まだ会話がありません。テーマを入力して「開始」を押してください。</div>
+      </div>
+    </section>
+
+    <section class="panel" id="history-panel" aria-label="履歴">
+      <div class="history-head">
+        <h2>履歴</h2>
+        <button type="button" id="history-clear" class="danger" disabled>すべて削除</button>
+      </div>
+      <div class="hint">終了・停止した会話はこのブラウザ内に自動保存されます。項目をクリックすると会話ログを再表示します。</div>
+      <ul class="history-list" id="history-list"></ul>
+      <div class="history-empty" id="history-empty">履歴はまだありません。</div>
+    </section>
+  </div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var MIN_TURNS = 1, MAX_TURNS = 50;
+
+  var MIN_PARTICIPANTS = 2, MAX_PARTICIPANTS = 4;
+  var PALETTE = ['#3b5bdb', '#e8590c', '#2f9e44', '#9c36b5'];
+  var STANCES = { pro: '賛成', con: '反対', neutral: '中立' };
+  var MODES = {
+    free: { label: '自由会話', hint: '参加者が自由に会話を進めます。' },
+    debate: { label: 'ディベート', hint: '各参加者に賛成・反対・中立の立場を割り当てて議論します。' },
+    brainstorm: { label: 'ブレインストーミング', hint: '否定せずにアイデアを出し合い、発展させます。' }
+  };
+  var CONV_KEY = 'aiTalkArena.conversation.v1';
+  var convMemory = null;
+
+  function defaultParticipants() {
+    return [
+      { name: 'AI-A', persona: '楽観的で前向きな性格。新しい技術や変化の可能性を重視し、明るい視点で意見を述べる。', color: PALETTE[0], model: '', stance: 'pro' },
+      { name: 'AI-B', persona: '慎重で批判的な性格。リスクや課題を丁寧に指摘し、現実的な視点で意見を述べる。', color: PALETTE[1], model: '', stance: 'con' }
+    ];
+  }
+
+  var participants = defaultParticipants();
+  var convSettings = { mode: 'free', summary: false };
+
+  // ---- 参加者・モード設定の保存（ブラウザ内ストレージ。APIキーは含まない） ----
+  function loadConv() {
+    var raw = null;
+    try { raw = window.localStorage.getItem(CONV_KEY); } catch (e) { raw = convMemory; }
+    if (!raw) return;
+    try {
+      var o = JSON.parse(raw);
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o.participants)) {
+        var list = o.participants.filter(function (p) { return p && typeof p === 'object'; }).slice(0, MAX_PARTICIPANTS)
+          .map(function (p, i) {
+            return {
+              name: typeof p.name === 'string' ? p.name : 'AI-' + (i + 1),
+              persona: typeof p.persona === 'string' ? p.persona : '',
+              color: typeof p.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.color) ? p.color : PALETTE[i % PALETTE.length],
+              model: typeof p.model === 'string' ? p.model : '',
+              stance: STANCES[p.stance] ? p.stance : 'neutral'
+            };
+          });
+        if (list.length >= MIN_PARTICIPANTS) participants = list;
+      }
+      if (MODES[o.mode]) convSettings.mode = o.mode;
+      if (o.summary === true) convSettings.summary = true;
+    } catch (e) { /* 壊れたデータは無視 */ }
+  }
+
+  function persistConv() {
+    var raw = JSON.stringify({ participants: participants, mode: convSettings.mode, summary: convSettings.summary });
+    try { window.localStorage.setItem(CONV_KEY, raw); } catch (e) { convMemory = raw; }
+  }
+
+  loadConv();
+
+  var els = {
+    mode: document.getElementById('mode'),
+    modeHint: document.getElementById('mode-hint'),
+    summaryToggle: document.getElementById('summary-toggle'),
+    presets: document.getElementById('presets'),
+    addParticipant: document.getElementById('add-participant'),
+    pause: document.getElementById('pause-btn'),
+    summaryBtn: document.getElementById('summary-btn'),
+    modInput: document.getElementById('moderator-input'),
+    modSend: document.getElementById('moderator-send'),
+    theme: document.getElementById('theme'),
+    maxTurns: document.getElementById('max-turns'),
+    start: document.getElementById('start-btn'),
+    stop: document.getElementById('stop-btn'),
+    error: document.getElementById('error'),
+    status: document.getElementById('status'),
+    log: document.getElementById('log'),
+    participants: document.getElementById('participants'),
+    retry: document.getElementById('retry-btn'),
+    badge: document.getElementById('mode-badge'),
+    settingsBtn: document.getElementById('settings-btn'),
+    settingsPanel: document.getElementById('settings-panel'),
+    provider: document.getElementById('provider'),
+    apiKey: document.getElementById('api-key'),
+    toggleKey: document.getElementById('toggle-key'),
+    model: document.getElementById('model'),
+    baseUrlRow: document.getElementById('base-url-row'),
+    baseUrl: document.getElementById('base-url'),
+    demoToggle: document.getElementById('demo-toggle'),
+    saveSettings: document.getElementById('save-settings'),
+    deleteKey: document.getElementById('delete-key'),
+    closeSettings: document.getElementById('close-settings'),
+    settingsMsg: document.getElementById('settings-msg'),
+    viewBanner: document.getElementById('view-banner'),
+    exportMd: document.getElementById('export-md'),
+    exportJson: document.getElementById('export-json'),
+    exportCopy: document.getElementById('export-copy'),
+    exportMsg: document.getElementById('export-msg'),
+    historyList: document.getElementById('history-list'),
+    historyEmpty: document.getElementById('history-empty'),
+    historyClear: document.getElementById('history-clear')
+  };
+
+  var state = {
+    running: false,      // 会話（または手動まとめ）の実行中。一時停止中も true
+    paused: false,       // 一時停止中
+    loopActive: false,   // 発言（またはまとめ）を生成中
+    summaryOnly: false,  // 手動まとめ生成の実行中
+    runId: 0, timer: null, thinkingEl: null, abort: null, session: null
+  };
+
+  // ---- API接続設定（ブラウザ内ストレージに保存） ----
+  var PROVIDERS = {
+    anthropic: { label: 'Anthropic', model: 'claude-sonnet-5-5', baseUrl: '' },
+    openai: { label: 'OpenAI互換', model: 'gpt-4o-mini', baseUrl: 'https://api.openai.com/v1' }
+  };
+  var STORAGE_KEY = 'aiTalkArena.settings.v1';
+  var memoryStore = null; // localStorage が使えない環境用のフォールバック
+
+  function defaultSettings() {
+    return { provider: 'anthropic', apiKey: '', model: PROVIDERS.anthropic.model, baseUrl: PROVIDERS.openai.baseUrl, demo: null };
+  }
+
+  function loadSettings() {
+    var s = defaultSettings();
+    var raw = null;
+    try { raw = window.localStorage.getItem(STORAGE_KEY); } catch (e) { raw = memoryStore; }
+    if (raw) {
+      try {
+        var o = JSON.parse(raw);
+        if (o && typeof o === 'object') {
+          if (o.provider === 'anthropic' || o.provider === 'openai') s.provider = o.provider;
+          if (typeof o.apiKey === 'string') s.apiKey = o.apiKey;
+          if (typeof o.model === 'string' && o.model) s.model = o.model;
+          if (typeof o.baseUrl === 'string' && o.baseUrl) s.baseUrl = o.baseUrl;
+          if (o.demo === true || o.demo === false) s.demo = o.demo;
+        }
+      } catch (e) { /* 壊れたデータは無視して既定値を使う */ }
+    }
+    return s;
+  }
+
+  function persistSettings(s) {
+    var raw = JSON.stringify(s);
+    try { window.localStorage.setItem(STORAGE_KEY, raw); } catch (e) { memoryStore = raw; }
+  }
+
+  // demo が未指定(null)の場合は、APIキーが無ければ自動でデモモード
+  function isDemo(s) {
+    if (s.demo === true) return true;
+    if (s.demo === false) return false;
+    return !s.apiKey;
+  }
+
+  function updateBadge() {
+    var s = loadSettings();
+    els.badge.classList.remove('api', 'warn');
+    if (isDemo(s)) {
+      els.badge.textContent = 'デモモード（APIは呼び出しません）';
+    } else if (!s.apiKey) {
+      els.badge.textContent = 'APIモード（APIキー未設定）';
+      els.badge.classList.add('warn');
+    } else {
+      els.badge.textContent = 'APIモード: ' + PROVIDERS[s.provider].label + ' / ' + s.model;
+      els.badge.classList.add('api');
+    }
+  }
+
+  function updateBaseUrlVisibility() {
+    els.baseUrlRow.hidden = els.provider.value !== 'openai';
+  }
+
+  function fillSettingsForm() {
+    var s = loadSettings();
+    els.provider.value = s.provider;
+    els.apiKey.value = s.apiKey;
+    els.model.value = s.model;
+    els.baseUrl.value = s.baseUrl;
+    els.demoToggle.checked = isDemo(s);
+    updateBaseUrlVisibility();
+  }
+
+  function setSettingsMsg(msg) { els.settingsMsg.textContent = msg; }
+
+  function setSettingsEditable(editable) {
+    [els.provider, els.apiKey, els.toggleKey, els.model, els.baseUrl, els.demoToggle,
+     els.saveSettings, els.deleteKey].forEach(function (el) { el.disabled = !editable; });
+  }
+
+  function openSettings(open) {
+    els.settingsPanel.hidden = !open;
+    els.settingsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) { fillSettingsForm(); setSettingsMsg(''); }
+  }
+
+  els.settingsBtn.addEventListener('click', function () { openSettings(els.settingsPanel.hidden); });
+  els.closeSettings.addEventListener('click', function () { openSettings(false); });
+
+  els.provider.addEventListener('change', function () {
+    var p = PROVIDERS[els.provider.value];
+    els.model.value = p.model;
+    if (els.provider.value === 'openai') els.baseUrl.value = p.baseUrl;
+    updateBaseUrlVisibility();
+  });
+
+  els.toggleKey.addEventListener('click', function () {
+    var show = els.apiKey.type === 'password';
+    els.apiKey.type = show ? 'text' : 'password';
+    els.toggleKey.textContent = show ? '隠す' : '表示';
+    els.toggleKey.setAttribute('aria-pressed', show ? 'true' : 'false');
+  });
+
+  // デモモードのトグルは即時に保存して反映する
+  els.demoToggle.addEventListener('change', function () {
+    var s = loadSettings();
+    s.demo = els.demoToggle.checked;
+    persistSettings(s);
+    updateBadge();
+    setSettingsMsg(s.demo ? 'デモモードをONにしました' : 'デモモードをOFFにしました');
+  });
+
+  // トグルを明示操作していない間は、キー入力に応じて自動でON/OFFを追従させる
+  els.apiKey.addEventListener('input', function () {
+    var s = loadSettings();
+    if (s.demo === null) els.demoToggle.checked = !els.apiKey.value.trim();
+  });
+
+  els.saveSettings.addEventListener('click', function () {
+    var s = loadSettings();
+    var provider = els.provider.value === 'openai' ? 'openai' : 'anthropic';
+    s.provider = provider;
+    s.apiKey = els.apiKey.value.trim();
+    s.model = els.model.value.trim() || PROVIDERS[provider].model;
+    s.baseUrl = els.baseUrl.value.trim() || PROVIDERS.openai.baseUrl;
+    persistSettings(s);
+    fillSettingsForm();
+    updateBadge();
+    setSettingsMsg('設定を保存しました');
+  });
+
+  els.deleteKey.addEventListener('click', function () {
+    var s = loadSettings();
+    s.apiKey = '';
+    s.demo = null; // キー削除後は自動でデモモードに戻す
+    persistSettings(s);
+    fillSettingsForm();
+    updateBadge();
+    setSettingsMsg('APIキーを削除しました（デモモードに戻りました）');
+  });
+
+  // 会話開始時点の接続設定を取り出す
+  function getRunConfig() {
+    var s = loadSettings();
+    if (isDemo(s)) return { demo: true };
+    if (!s.apiKey) return { error: 'APIキーを設定してください（「設定」から入力するか、デモモードをONにしてください）' };
+    if (!s.model) return { error: 'モデル名を設定してください' };
+    var cfg = { demo: false, provider: s.provider, apiKey: s.apiKey, model: s.model, baseUrl: '' };
+    if (s.provider === 'openai') {
+      var base = (s.baseUrl || '').trim().replace(/\/+$/, '');
+      if (!/^https?:\/\//i.test(base)) return { error: 'ベースURLを正しく設定してください（例: https://api.openai.com/v1）' };
+      cfg.baseUrl = base;
+    }
+    return cfg;
+  }
+
+  // ---- 参加者フォーム ----
+  function renderParticipants() {
+    els.participants.innerHTML = '';
+    participants.forEach(function (p, i) {
+      var box = document.createElement('div');
+      box.className = 'participant';
+      box.style.borderLeftColor = p.color;
+
+      var nameLabel = document.createElement('label');
+      nameLabel.textContent = '参加者' + (i + 1) + 'の名前';
+      nameLabel.htmlFor = 'p-name-' + i;
+      var nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.id = 'p-name-' + i;
+      nameInput.className = 'p-name';
+      nameInput.value = p.name;
+      nameInput.addEventListener('input', function () { p.name = nameInput.value; persistConv(); });
+
+      var delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'danger p-delete';
+      delBtn.textContent = '削除';
+      delBtn.title = '参加者' + (i + 1) + 'を削除';
+      delBtn.addEventListener('click', function () { removeParticipant(i); });
+
+      var head = document.createElement('div');
+      head.className = 'p-head';
+      var headLeft = document.createElement('div');
+      headLeft.appendChild(nameLabel);
+      headLeft.appendChild(nameInput);
+      head.appendChild(headLeft);
+      head.appendChild(delBtn);
+
+      var personaLabel = document.createElement('label');
+      personaLabel.textContent = '性格・立場';
+      personaLabel.htmlFor = 'p-persona-' + i;
+      var personaInput = document.createElement('textarea');
+      personaInput.id = 'p-persona-' + i;
+      personaInput.className = 'p-persona';
+      personaInput.rows = 3;
+      personaInput.placeholder = '例: 慎重で論理的な性格';
+      personaInput.value = p.persona;
+      personaInput.addEventListener('input', function () { p.persona = personaInput.value; persistConv(); });
+
+      // 表示色 + 使用モデル
+      var colorLabel = document.createElement('label');
+      colorLabel.textContent = '表示色';
+      colorLabel.htmlFor = 'p-color-' + i;
+      var colorInput = document.createElement('input');
+      colorInput.type = 'color';
+      colorInput.id = 'p-color-' + i;
+      colorInput.className = 'p-color';
+      colorInput.value = p.color;
+      colorInput.addEventListener('input', function () {
+        p.color = colorInput.value;
+        box.style.borderLeftColor = p.color;
+        persistConv();
+      });
+
+      var modelLabel = document.createElement('label');
+      modelLabel.textContent = '使用モデル';
+      modelLabel.htmlFor = 'p-model-' + i;
+      var modelInput = document.createElement('input');
+      modelInput.type = 'text';
+      modelInput.id = 'p-model-' + i;
+      modelInput.className = 'p-model';
+      modelInput.placeholder = '空欄なら全体設定のモデル';
+      modelInput.autocomplete = 'off';
+      modelInput.spellcheck = false;
+      modelInput.value = p.model;
+      modelInput.addEventListener('input', function () { p.model = modelInput.value; persistConv(); });
+
+      var row = document.createElement('div');
+      row.className = 'p-row';
+      var c1 = document.createElement('div');
+      c1.className = 'narrow';
+      c1.appendChild(colorLabel);
+      c1.appendChild(colorInput);
+      var c2 = document.createElement('div');
+      c2.appendChild(modelLabel);
+      c2.appendChild(modelInput);
+      row.appendChild(c1);
+      row.appendChild(c2);
+
+      // ディベート時の立場
+      var stanceRow = document.createElement('div');
+      stanceRow.className = 'stance-row';
+      stanceRow.hidden = convSettings.mode !== 'debate';
+      var stanceLabel = document.createElement('label');
+      stanceLabel.textContent = 'ディベートでの立場';
+      stanceLabel.htmlFor = 'p-stance-' + i;
+      var stanceSel = document.createElement('select');
+      stanceSel.id = 'p-stance-' + i;
+      stanceSel.className = 'p-stance';
+      Object.keys(STANCES).forEach(function (k) {
+        var o = document.createElement('option');
+        o.value = k;
+        o.textContent = STANCES[k];
+        stanceSel.appendChild(o);
+      });
+      stanceSel.value = p.stance;
+      stanceSel.addEventListener('change', function () { p.stance = stanceSel.value; persistConv(); });
+      stanceRow.appendChild(stanceLabel);
+      stanceRow.appendChild(stanceSel);
+
+      box.appendChild(head);
+      box.appendChild(personaLabel);
+      box.appendChild(personaInput);
+      box.appendChild(row);
+      box.appendChild(stanceRow);
+      els.participants.appendChild(box);
+    });
+    updateControls();
+  }
+
+  function nextColor() {
+    for (var i = 0; i < PALETTE.length; i++) {
+      var used = participants.some(function (p) { return p.color.toLowerCase() === PALETTE[i]; });
+      if (!used) return PALETTE[i];
+    }
+    return PALETTE[participants.length % PALETTE.length];
+  }
+
+  function addParticipant() {
+    if (state.running || participants.length >= MAX_PARTICIPANTS) return;
+    var n = participants.length + 1;
+    participants.push({ name: 'AI-' + String.fromCharCode(64 + n), persona: '', color: nextColor(), model: '', stance: 'neutral' });
+    persistConv();
+    renderParticipants();
+  }
+
+  function removeParticipant(i) {
+    if (state.running || participants.length <= MIN_PARTICIPANTS) return;
+    participants.splice(i, 1);
+    persistConv();
+    renderParticipants();
+  }
+
+  // 実行状態・人数上限に応じて各操作の有効/無効を更新する
+  function updateControls() {
+    var running = state.running;
+    var fields = els.participants.querySelectorAll('input, textarea, select');
+    for (var i = 0; i < fields.length; i++) fields[i].disabled = running;
+    var dels = els.participants.querySelectorAll('.p-delete');
+    for (var j = 0; j < dels.length; j++) dels[j].disabled = running || participants.length <= MIN_PARTICIPANTS;
+    els.addParticipant.disabled = running || participants.length >= MAX_PARTICIPANTS;
+    els.theme.disabled = running;
+    els.maxTurns.disabled = running;
+    els.mode.disabled = running;
+    els.summaryToggle.disabled = running;
+    var pb = els.presets.querySelectorAll('button');
+    for (var k = 0; k < pb.length; k++) pb[k].disabled = running;
+  }
+
+  // ---- 会話モード ----
+  function applyModeUi() {
+    els.mode.value = convSettings.mode;
+    els.modeHint.textContent = MODES[convSettings.mode].hint;
+    var rows = els.participants.querySelectorAll('.stance-row');
+    for (var i = 0; i < rows.length; i++) rows[i].hidden = convSettings.mode !== 'debate';
+  }
+
+  els.mode.addEventListener('change', function () {
+    if (state.running) { els.mode.value = convSettings.mode; return; }
+    convSettings.mode = MODES[els.mode.value] ? els.mode.value : 'free';
+    persistConv();
+    applyModeUi();
+  });
+  els.summaryToggle.addEventListener('change', function () {
+    convSettings.summary = els.summaryToggle.checked;
+    persistConv();
+  });
+  els.addParticipant.addEventListener('click', addParticipant);
+
+  // ---- プリセット ----
+  var PRESETS = [
+    {
+      label: '賛否ディベート',
+      theme: 'AIの進化は人類にとって有益か',
+      mode: 'debate',
+      participants: [
+        { name: '賛成派', persona: 'AIの進化を支持する論客。生産性の向上、医療・教育への貢献など、具体的な利点をデータや事例で示して論じる。', stance: 'pro' },
+        { name: '反対派', persona: 'AIの急速な進化に警鐘を鳴らす論客。雇用、プライバシー、倫理、安全性のリスクを鋭く指摘し、慎重な姿勢を主張する。', stance: 'con' }
+      ]
+    },
+    {
+      label: '哲学者対談',
+      theme: '幸福とは何か',
+      mode: 'free',
+      participants: [
+        { name: 'ソクラテス', persona: '問答法を好む古代ギリシャの哲学者。相手の前提を丁寧な質問で掘り下げ、無知の自覚から考えを深めようとする。' },
+        { name: 'ニーチェ', persona: '力への意志を説く哲学者。常識や道徳を疑い、苦悩を肯定して自分の価値を創造することを力強く語る。' },
+        { name: '孔子', persona: '徳と調和を重んじる思想家。人間関係や礼、学ぶことの中に幸福を見いだし、穏やかな言葉で語る。' }
+      ]
+    },
+    {
+      label: '企画ブレスト',
+      theme: '一人暮らしの高齢者が毎日を楽しく過ごせる新サービス',
+      mode: 'brainstorm',
+      participants: [
+        { name: '企画リーダー', persona: '全体を俯瞰し、出たアイデアを整理して発展させるリーダー。前向きで、他の人の案を肯定的に拾い上げる。' },
+        { name: 'エンジニア', persona: '技術的な実現方法に詳しい。最新技術を使った大胆なアイデアと、現実的な実装の道筋を提案する。' },
+        { name: 'デザイナー', persona: '利用者の体験を第一に考える。使いやすさや心地よさ、見た目の工夫から発想する。' },
+        { name: 'マーケター', persona: '市場やコスト、収益性の視点を持つ。誰がなぜお金を払うのかを意識して、案を現実的にする。' }
+      ]
+    }
+  ];
+
+  function applyPreset(preset) {
+    if (state.running) return;
+    participants = preset.participants.map(function (p, i) {
+      return { name: p.name, persona: p.persona, color: PALETTE[i % PALETTE.length], model: '', stance: p.stance || 'neutral' };
+    });
+    convSettings.mode = preset.mode;
+    els.theme.value = preset.theme;
+    persistConv();
+    clearError();
+    renderParticipants();
+    applyModeUi();
+    setStatus('プリセット「' + preset.label + '」を読み込みました');
+  }
+
+  function renderPresets() {
+    PRESETS.forEach(function (preset) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'secondary preset-btn';
+      b.textContent = preset.label;
+      b.addEventListener('click', function () { applyPreset(preset); });
+      els.presets.appendChild(b);
+    });
+  }
+
+  // ---- 表示ヘルパー ----
+  function showError(msg) {
+    els.error.textContent = msg;
+    els.error.hidden = false;
+  }
+  function clearError() {
+    els.error.textContent = '';
+    els.error.hidden = true;
+    els.retry.hidden = true;
+  }
+  function setStatus(msg) { els.status.textContent = msg; }
+
+  function scrollLogToBottom() {
+    els.log.scrollTop = els.log.scrollHeight;
+  }
+
+  function clearLog() {
+    els.log.innerHTML = '';
+    state.thinkingEl = null;
+    updateExportButtons();
+  }
+
+  function showEmptyLog() {
+    clearLog();
+    var d = document.createElement('div');
+    d.className = 'empty-log';
+    d.id = 'empty-log';
+    d.textContent = 'まだ会話がありません。テーマを入力して「開始」を押してください。';
+    els.log.appendChild(d);
+  }
+
+  // kind: 'speech'（参加者の発言）/ 'moderator'（司会者）/ 'summary'（まとめ）
+  function addBubble(speaker, index, number, text, kind) {
+    kind = kind || 'speech';
+    var b = document.createElement('div');
+    if (kind === 'speech') {
+      b.className = 'bubble' + (index % 2 === 1 ? ' alt' : '');
+      b.style.setProperty('--c', speaker.color);
+      b.setAttribute('data-number', String(number));
+    } else {
+      b.className = 'bubble ' + kind;
+    }
+    b.setAttribute('data-kind', kind);
+    b.setAttribute('data-speaker', speaker.name);
+
+    var meta = document.createElement('div');
+    meta.className = 'meta';
+    var nm = document.createElement('span');
+    nm.className = 'name';
+    nm.textContent = speaker.name;
+    meta.appendChild(nm);
+    if (kind === 'speech') {
+      var num = document.createElement('span');
+      num.className = 'num';
+      num.textContent = '#' + number;
+      meta.appendChild(num);
+    }
+
+    var body = document.createElement('div');
+    body.className = 'body';
+    body.textContent = text;
+
+    b.appendChild(meta);
+    b.appendChild(body);
+    els.log.appendChild(b);
+    scrollLogToBottom();
+    updateExportButtons();
+  }
+
+  function addNotice(text) {
+    var n = document.createElement('div');
+    n.className = 'notice';
+    n.textContent = text;
+    els.log.appendChild(n);
+    scrollLogToBottom();
+  }
+
+  function showThinking(name) {
+    hideThinking();
+    var t = document.createElement('div');
+    t.className = 'thinking';
+    t.textContent = name + ' が考え中…';
+    els.log.appendChild(t);
+    state.thinkingEl = t;
+    scrollLogToBottom();
+  }
+  function hideThinking() {
+    if (state.thinkingEl && state.thinkingEl.parentNode) {
+      state.thinkingEl.parentNode.removeChild(state.thinkingEl);
+    }
+    state.thinkingEl = null;
+  }
+
+  // ---- デモ応答（決定的） ----
+  var DEMO_TEMPLATES = [
+    'まず私の考えを述べます。この話題には多くの可能性があると感じます。',
+    'なるほど、その見方も一理あります。ただ、別の角度からも考えてみたいところです。',
+    '具体例を挙げると、身近な場面でもこの問題は見えてきます。',
+    'ここまでの議論を踏まえると、論点は少しずつ整理されてきたように思います。',
+    'もう一歩踏み込んで、前提そのものを見直してみてはどうでしょうか。',
+    '結論を急がず、メリットと課題の両面を比べるのが大切だと考えます。'
+  ];
+
+  // modText: 直前に挿入された司会者の発言（無ければ空文字）
+  function demoResponse(speaker, number, theme, mode, modText) {
+    var tpl = DEMO_TEMPLATES[(number - 1) % DEMO_TEMPLATES.length];
+    var mid = '';
+    if (mode === 'debate') mid += (STANCES[speaker.stance] || '中立') + 'の立場から、';
+    else if (mode === 'brainstorm') mid += 'アイデアを出すと、';
+    if (modText) {
+      var shortText = modText.length > 30 ? modText.slice(0, 30) + '…' : modText;
+      mid += '司会者の発言を受けて（「' + shortText + '」）、';
+    }
+    return '[デモ] ' + speaker.name + '（発言 #' + number + '）: 『' + theme + '』について、' + mid + tpl;
+  }
+
+  // 決定的なデモ用まとめ
+  function demoSummary(session) {
+    var speeches = session.history.filter(function (h) { return h.kind === 'speech'; });
+    var lines = ['[デモ] まとめ'];
+    lines.push('【要約】『' + session.theme + '』について、' + session.snapshot.length + '人の参加者が全 ' + speeches.length + ' 件の発言で議論しました（' + MODES[session.mode].label + '）。');
+    lines.push('【各参加者の主な主張】');
+    session.snapshot.forEach(function (p, i) {
+      var mine = speeches.filter(function (h) { return h.idx === i; });
+      var stance = session.mode === 'debate' ? '（' + (STANCES[p.stance] || '中立') + '）' : '';
+      var claim = mine.length ? DEMO_TEMPLATES[(mine[0].number - 1) % DEMO_TEMPLATES.length] : '発言はありませんでした。';
+      lines.push('- ' + p.name + stance + '（発言 ' + mine.length + ' 件）: ' + claim);
+    });
+    if (session.mode === 'debate') {
+      lines.push('【判定】[デモ] 判定: 賛成側・反対側ともに論点を示しており、今回は引き分けとします。');
+    }
+    return lines.join('\n');
+  }
+
+  // 0.2〜1.5秒の擬似待ち時間（発言番号から決定的に算出）
+  function demoDelay(number) {
+    return 300 + ((number * 211) % 1000); // 300〜1299ms
+  }
+
+  // ---- API呼び出し ----
+  var REQUEST_TIMEOUT_MS = 90000;
+
+  function ApiError(message) { this.userMessage = message; }
+
+  function extractDetail(data) {
+    if (!data) return '';
+    var d = data.error !== undefined ? data.error : data.message;
+    if (d && typeof d === 'object') d = d.message || '';
+    if (typeof d !== 'string') return '';
+    return d.length > 200 ? d.slice(0, 200) + '…' : d;
+  }
+
+  function httpErrorMessage(status, detail) {
+    var suffix = detail ? '（' + detail + '）' : '';
+    if (status === 401) return 'APIキーが無効です（認証エラー: HTTP 401）。「設定」でAPIキーを確認してください。' + suffix;
+    if (status === 403) return 'APIキーが無効、またはアクセス権がありません（HTTP 403）。' + suffix;
+    if (status === 429) return 'レート制限に達しました（HTTP 429）。しばらく待ってから再試行してください。' + suffix;
+    if (status >= 500) return 'サーバーエラーが発生しました（HTTP ' + status + '）。しばらく待ってから再試行してください。' + suffix;
+    return 'APIリクエストに失敗しました（HTTP ' + status + '）。' + suffix;
+  }
+
+  // 発言者の視点でメッセージ列を組み立てる（自分の過去発言=assistant、他者の発言=user）
+  function buildPrompt(session, idx) {
+    var me = session.snapshot[idx];
+    var debate = session.mode === 'debate';
+    var others = session.snapshot.filter(function (p, i) { return i !== idx; })
+      .map(function (p) { return debate ? p.name + '（' + STANCES[p.stance] + '）' : p.name; }).join('、');
+
+    var modeText = '';
+    if (debate) {
+      modeText = '【会話モード】ディベート\n' +
+        'この会話はディベート（討論）です。あなたの立場は「' + STANCES[me.stance] + '」です。\n' +
+        (me.stance === 'pro' ? 'テーマに賛成する立場から、根拠を示して主張してください。\n' :
+         me.stance === 'con' ? 'テーマに反対する立場から、根拠を示して主張してください。\n' :
+         '賛成・反対のどちらにも偏らず、中立の立場から論点を整理し、双方に問いかけてください。\n') +
+        '相手の主張には具体的に反論・応答し、一貫して自分の立場を保ってください。\n\n';
+    } else if (session.mode === 'brainstorm') {
+      modeText = '【会話モード】ブレインストーミング\n' +
+        'この会話はブレインストーミングです。他の人の案を否定せず、「Yes, and」の姿勢で発展させながら、新しいアイデアを具体的に出してください。\n\n';
+    }
+
+    var system = 'あなたは「' + me.name + '」という名前のAIキャラクターとして、他の参加者と会話・議論をしています。\n' +
+      '【あなたの性格・立場】\n' + (me.persona.trim() || '（指定なし）') + '\n\n' +
+      modeText +
+      '【会話のテーマ】\n' + session.theme + '\n\n' +
+      '【他の参加者】' + others + '\n\n' +
+      '【ルール】\n' +
+      '- 日本語で、2〜4文程度の簡潔な発言をする。\n' +
+      '- 自分（' + me.name + '）の発言だけを出力し、名前の接頭辞やカギ括弧は付けない。\n' +
+      '- 他の参加者の発言を踏まえ、同じ内容の繰り返しを避けて会話を前に進める。\n' +
+      '- 「司会者」の発言があれば、その指示や問いかけを最優先で踏まえて発言する。';
+
+    var msgs = [];
+    function push(role, content) {
+      var last = msgs[msgs.length - 1];
+      if (last && last.role === role) last.content += '\n\n' + content;
+      else msgs.push({ role: role, content: content });
+    }
+    push('user', '会話のテーマ: ' + session.theme);
+    session.history.forEach(function (h) {
+      if (h.kind === 'moderator') push('user', '司会者: ' + h.text);
+      else if (h.idx === idx) push('assistant', h.text);
+      else push('user', h.name + ': ' + h.text);
+    });
+    if (session.history.length === 0) push('user', 'あなたから会話を始めてください。');
+    else push('user', 'あなた（' + me.name + '）の番です。発言してください。');
+    return { system: system, messages: msgs };
+  }
+
+  // まとめ生成用のプロンプト（会話全体を1つのuserメッセージにまとめて渡す）
+  function buildSummaryPrompt(session) {
+    var debate = session.mode === 'debate';
+    var names = session.snapshot.map(function (p) {
+      return p.name + (debate ? '（' + STANCES[p.stance] + '）' : '');
+    }).join('、');
+    var system = 'あなたは会話・議論の中立な司会者兼まとめ役です。与えられた会話ログを読み、日本語で簡潔かつ正確にまとめてください。\n' +
+      '出力は次の見出しを使って構成してください。\n' +
+      '【要約】会話全体の流れと結論・論点\n' +
+      '【各参加者の主な主張】参加者ごとに1〜2文（参加者名: 主張）\n' +
+      (debate ? '【判定】この会話はディベートです。どちらの主張がより説得力があったか、理由とともに判定してください（引き分けも可）。\n' : '');
+    var lines = session.history.map(function (h) {
+      return h.kind === 'moderator' ? '司会者: ' + h.text : h.name + ': ' + h.text;
+    });
+    var user = '会話のテーマ: ' + session.theme + '\n会話モード: ' + MODES[session.mode].label + '\n参加者: ' + names +
+      '\n\n【会話ログ】\n' + lines.join('\n\n') + '\n\n上記の会話をまとめてください。';
+    return { system: system, messages: [{ role: 'user', content: user }] };
+  }
+
+  function callApi(cfg, model, prompt, maxTokens, signal) {
+    var url, headers, body;
+    if (cfg.provider === 'anthropic') {
+      url = 'https://api.anthropic.com/v1/messages';
+      headers = {
+        'x-api-key': cfg.apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+        'content-type': 'application/json'
+      };
+      body = { model: model, max_tokens: maxTokens, system: prompt.system, messages: prompt.messages };
+    } else {
+      url = cfg.baseUrl + '/chat/completions';
+      headers = { 'Authorization': 'Bearer ' + cfg.apiKey, 'Content-Type': 'application/json' };
+      body = { model: model, messages: [{ role: 'system', content: prompt.system }].concat(prompt.messages) };
+    }
+    return fetch(url, { method: 'POST', headers: headers, body: JSON.stringify(body), signal: signal })
+      .then(function (res) {
+        if (!res.ok) {
+          return res.text().then(function (t) {
+            var data = null;
+            try { data = JSON.parse(t); } catch (e) { /* JSON以外 */ }
+            throw new ApiError(httpErrorMessage(res.status, extractDetail(data)));
+          }, function () { throw new ApiError(httpErrorMessage(res.status, '')); });
+        }
+        return res.json().then(null, function () {
+          throw new ApiError('APIの応答を解釈できませんでした');
+        });
+      })
+      .then(function (data) {
+        var text = '';
+        if (cfg.provider === 'anthropic') {
+          if (data && Array.isArray(data.content)) {
+            text = data.content.map(function (c) { return c && c.type === 'text' ? c.text : ''; }).join('');
+          }
+        } else if (data && data.choices && data.choices[0] && data.choices[0].message) {
+          var c = data.choices[0].message.content;
+          text = typeof c === 'string' ? c : '';
+        }
+        text = String(text || '').trim();
+        if (!text) throw new ApiError('APIの応答に発言本文が含まれていませんでした');
+        return text;
+      });
+  }
+
+  // req: { demoText: デモ時の本文, delay: デモの擬似待ち(ms), prompt: APIプロンプト, model: 使用モデル, maxTokens }
+  function generate(session, req, ctrl) {
+    var cfg = session.cfg;
+    if (cfg.demo) {
+      return new Promise(function (resolve) {
+        state.timer = setTimeout(function () {
+          state.timer = null;
+          resolve(req.demoText);
+        }, req.delay);
+      });
+    }
+    var timedOut = false;
+    var tid = setTimeout(function () { timedOut = true; ctrl.abort(); }, REQUEST_TIMEOUT_MS);
+    return callApi(cfg, req.model, req.prompt, req.maxTokens, ctrl.signal).then(function (t) {
+      clearTimeout(tid);
+      return t;
+    }, function (err) {
+      clearTimeout(tid);
+      if (err instanceof ApiError) throw err;
+      if (timedOut) throw new ApiError('接続できません（応答がタイムアウトしました）。ネットワークを確認して再試行してください。');
+      throw new ApiError('接続できません。ネットワーク接続やベースURLを確認してください。');
+    });
+  }
+
+  // ---- 会話実行 ----
+  function validate() {
+    var theme = els.theme.value.trim();
+    if (!theme) return { error: 'テーマを入力してください' };
+
+    var raw = String(els.maxTurns.value).trim();
+    if (!/^\d+$/.test(raw)) return { error: '最大ターン数は1〜50の整数で入力してください' };
+    var turns = parseInt(raw, 10);
+    if (turns < MIN_TURNS || turns > MAX_TURNS) return { error: '最大ターン数は1〜50の整数で入力してください' };
+
+    for (var i = 0; i < participants.length; i++) {
+      if (!participants[i].name.trim()) return { error: '参加者の名前を入力してください' };
+    }
+    return { theme: theme, turns: turns };
+  }
+
+  function speechCount(session) {
+    return session ? session.history.filter(function (h) { return h.kind === 'speech'; }).length : 0;
+  }
+
+  function updatePauseUi() {
+    var canPause = state.running && !state.summaryOnly;
+    els.pause.disabled = !canPause;
+    els.pause.textContent = state.paused ? '再開' : '一時停止';
+    var canMod = canPause && state.paused;
+    els.modInput.disabled = !canMod;
+    els.modSend.disabled = !canMod;
+  }
+
+  function updateSummaryBtn() {
+    var s = state.session;
+    els.summaryBtn.disabled = state.running || !s || speechCount(s) === 0 || s.summaryDone;
+  }
+
+  function setRunningUi(running) {
+    els.start.disabled = running;
+    els.stop.disabled = !running;
+    setSettingsEditable(!running);
+    updateControls();
+    updatePauseUi();
+    updateSummaryBtn();
+    updateExportButtons();
+    updateHistoryControls();
+  }
+
+  function finishRun(runId, message) {
+    if (state.runId !== runId) return;
+    state.running = false;
+    state.paused = false;
+    state.loopActive = false;
+    state.summaryOnly = false;
+    state.step = null;
+    state.timer = null;
+    state.abort = null;
+    hideThinking();
+    setRunningUi(false);
+    setStatus(message);
+    if (state.session) saveHistory(state.session); // 終了・停止・エラー停止のいずれでも自動保存
+  }
+
+  function isAlive(runId) { return state.runId === runId && state.running; }
+
+  function errorText(err) {
+    return err instanceof ApiError ? err.userMessage : '予期しないエラーが発生しました: ' + (err && err.message ? err.message : err);
+  }
+
+  // まとめ（モデレーター）発言を1件生成して追加する
+  function runSummary(session, runId, onDone) {
+    showThinking('まとめ');
+    var ctrl = new AbortController();
+    state.abort = ctrl;
+    state.loopActive = true;
+    var req = {
+      demoText: demoSummary(session),
+      delay: 800,
+      prompt: session.cfg.demo ? null : buildSummaryPrompt(session),
+      model: session.cfg.model,
+      maxTokens: 1500
+    };
+    generate(session, req, ctrl).then(function (text) {
+      if (!isAlive(runId)) return;
+      state.loopActive = false;
+      hideThinking();
+      session.history.push({ kind: 'summary', name: 'まとめ', text: text });
+      session.summaryDone = true;
+      session.retryKind = 'turn';
+      addBubble({ name: 'まとめ' }, 0, 0, text, 'summary');
+      onDone();
+    }, function (err) {
+      if (!isAlive(runId)) return;
+      addNotice('エラーのためまとめの生成を停止しました');
+      finishRun(runId, 'エラーのためまとめの生成を停止しました');
+      showError('まとめを生成できませんでした: ' + errorText(err));
+      els.retry.hidden = false;
+    });
+  }
+
+  function runLoop(session, runId) {
+    function step() {
+      if (!isAlive(runId)) return;
+      var done = session.turn >= session.turns;
+      var needSummary = done && session.summaryEnabled && !session.summaryDone;
+      if (done && !session.endNoticed) {
+        session.endNoticed = true;
+        addNotice('会話が終了しました（全 ' + session.turns + ' 発言）');
+      }
+      if (done && !needSummary) {
+        finishRun(runId, '会話が終了しました');
+        return;
+      }
+      if (state.paused) {
+        setStatus('一時停止中（' + session.turn + ' / ' + session.turns + ' 発言）。司会者として発言できます。');
+        return;
+      }
+      if (needSummary) {
+        setStatus('まとめを生成中…');
+        runSummary(session, runId, step);
+        return;
+      }
+
+      var number = session.turn + 1;
+      var idx = session.turn % session.snapshot.length;
+      var speaker = session.snapshot[idx];
+      // まだ発言に反映されていない司会者の発言
+      var pendingMods = session.history.filter(function (h) { return h.kind === 'moderator' && !h.used; });
+      var modText = pendingMods.map(function (h) { return h.text; }).join(' / ');
+      var req = {
+        demoText: demoResponse(speaker, number, session.theme, session.mode, modText),
+        delay: demoDelay(number),
+        prompt: session.cfg.demo ? null : buildPrompt(session, idx),
+        model: speaker.model || session.cfg.model,
+        maxTokens: 1024
+      };
+      showThinking(speaker.name);
+      var ctrl = new AbortController();
+      state.abort = ctrl;
+      state.loopActive = true;
+      generate(session, req, ctrl).then(function (text) {
+        if (!isAlive(runId)) return;
+        state.loopActive = false;
+        hideThinking();
+        pendingMods.forEach(function (h) { h.used = true; });
+        session.history.push({ kind: 'speech', idx: idx, name: speaker.name, text: text, number: number });
+        addBubble(speaker, idx, number, text);
+        session.turn = number;
+        setStatus('会話中…（' + session.turn + ' / ' + session.turns + ' 発言）');
+        step();
+      }, function (err) {
+        if (!isAlive(runId)) return;
+        addNotice('エラーのため会話を停止しました');
+        finishRun(runId, 'エラーのため会話を停止しました');
+        showError(speaker.name + ' の発言を生成できませんでした: ' + errorText(err));
+        els.retry.hidden = false;
+      });
+    }
+    state.step = step;
+    step();
+  }
+
+  function beginRun(session) {
+    state.running = true;
+    state.paused = false;
+    state.loopActive = false;
+    state.summaryOnly = false;
+    state.runId += 1;
+    state.session = session;
+    session.retryKind = 'turn';
+    setRunningUi(true);
+    setStatus('会話中…（' + session.turn + ' / ' + session.turns + ' 発言）');
+    runLoop(session, state.runId);
+  }
+
+  // 停止後・終了後に、その時点までの内容でまとめだけを生成する
+  function beginSummaryRun(session) {
+    state.running = true;
+    state.paused = false;
+    state.loopActive = false;
+    state.summaryOnly = true;
+    state.runId += 1;
+    state.session = session;
+    session.retryKind = 'manualSummary';
+    setRunningUi(true);
+    setStatus('まとめを生成中…');
+    var runId = state.runId;
+    runSummary(session, runId, function () { finishRun(runId, 'まとめを生成しました'); });
+  }
+
+  function startManualSummary() {
+    var session = state.session;
+    if (state.running || !session || session.summaryDone || speechCount(session) === 0) return;
+    clearError();
+    var cfg = getRunConfig();
+    if (cfg.error) { showError(cfg.error); return; }
+    session.cfg = cfg;
+    beginSummaryRun(session);
+  }
+
+  function startConversation() {
+    if (state.running) return; // 二重実行防止
+    clearError();
+    var v = validate();
+    if (v.error) {
+      showError(v.error);
+      return;
+    }
+    var cfg = getRunConfig();
+    if (cfg.error) {
+      showError(cfg.error);
+      return;
+    }
+
+    // 実行開始時点の設定をスナップショット
+    var snapshot = participants.map(function (p) {
+      return { name: p.name.trim(), persona: p.persona, color: p.color, model: (p.model || '').trim(), stance: p.stance };
+    });
+
+    setViewed(null);
+    clearLog();
+    beginRun({
+      id: newId(), startedAt: Date.now(),
+      snapshot: snapshot, theme: v.theme, turns: v.turns, cfg: cfg, history: [], turn: 0,
+      mode: convSettings.mode, summaryEnabled: convSettings.summary, summaryDone: false, endNoticed: false, retryKind: 'turn'
+    });
+  }
+
+  // 失敗した発言（またはまとめ）から再開する（それまでのログ・履歴は保持）
+  function retryConversation() {
+    if (state.running || !state.session) return;
+    clearError();
+    var cfg = getRunConfig(); // 設定を直した場合に備え、最新の接続設定を使う
+    if (cfg.error) {
+      showError(cfg.error);
+      els.retry.hidden = false;
+      return;
+    }
+    state.session.cfg = cfg;
+    if (state.session.retryKind === 'manualSummary') beginSummaryRun(state.session);
+    else beginRun(state.session);
+  }
+
+  function stopConversation() {
+    if (!state.running) return;
+    var runId = state.runId;
+    var wasSummary = state.summaryOnly;
+    if (state.timer) { clearTimeout(state.timer); state.timer = null; }
+    if (state.abort) { try { state.abort.abort(); } catch (e) { /* 無視 */ } }
+    hideThinking();
+    addNotice(wasSummary ? 'まとめの生成を停止しました' : '会話を停止しました');
+    finishRun(runId, wasSummary ? 'まとめの生成を停止しました' : '会話を停止しました');
+  }
+
+  // ---- 一時停止・再開と司会者の発言 ----
+  function togglePause() {
+    if (!state.running || state.summaryOnly) return;
+    if (!state.paused) {
+      state.paused = true;
+      updatePauseUi();
+      setStatus(state.loopActive ? '一時停止します（生成中の発言の完了後に停止）…' : '一時停止中');
+    } else {
+      state.paused = false;
+      updatePauseUi();
+      var s = state.session;
+      setStatus('会話中…（' + s.turn + ' / ' + s.turns + ' 発言）');
+      if (!state.loopActive && state.step) state.step();
+    }
+  }
+
+  function sendModerator() {
+    if (!state.running || !state.paused || state.summaryOnly || !state.session) return;
+    var text = els.modInput.value.trim();
+    if (!text) { showError('司会者の発言を入力してください'); return; }
+    clearError();
+    state.session.history.push({ kind: 'moderator', name: '司会者', text: text, used: false });
+    addBubble({ name: '司会者' }, 0, 0, text, 'moderator');
+    els.modInput.value = '';
+    setStatus('司会者の発言を挿入しました。「再開」で会話を続けます。');
+  }
+
+  // ---- 会話履歴（ブラウザ内ストレージ。APIキー・接続設定は含めない） ----
+  var HISTORY_KEY = 'aiTalkArena.history.v1';
+  var HISTORY_MAX = 100;
+  var historyMemory = null;
+  var historyItems = [];
+  var viewed = null; // 履歴から再表示中の会話（なければ null）
+  var exportMsgTimer = null;
+
+  function newId() { return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function fmtDate(ts) {
+    var d = new Date(ts);
+    return d.getFullYear() + '/' + pad2(d.getMonth() + 1) + '/' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  function fmtStamp(ts) {
+    var d = new Date(ts);
+    return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds());
+  }
+
+  function sanitizeRecord(r, i) {
+    if (!r || typeof r !== 'object' || !Array.isArray(r.entries) || !Array.isArray(r.participants)) return null;
+    var parts = r.participants.filter(function (p) { return p && typeof p === 'object'; }).map(function (p, k) {
+      return {
+        name: typeof p.name === 'string' ? p.name : 'AI-' + (k + 1),
+        persona: typeof p.persona === 'string' ? p.persona : '',
+        color: typeof p.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.color) ? p.color : PALETTE[k % PALETTE.length],
+        model: typeof p.model === 'string' ? p.model : '',
+        stance: STANCES[p.stance] ? p.stance : 'neutral'
+      };
+    });
+    var entries = r.entries.filter(function (e) { return e && typeof e === 'object' && typeof e.text === 'string'; }).map(function (e) {
+      var kind = e.kind === 'moderator' || e.kind === 'summary' ? e.kind : 'speech';
+      return {
+        kind: kind,
+        idx: typeof e.idx === 'number' ? e.idx : 0,
+        name: typeof e.name === 'string' ? e.name : '',
+        text: e.text,
+        number: typeof e.number === 'number' ? e.number : 0
+      };
+    });
+    return {
+      id: typeof r.id === 'string' && r.id ? r.id : 'legacy' + i,
+      theme: typeof r.theme === 'string' ? r.theme : '',
+      mode: MODES[r.mode] ? r.mode : 'free',
+      turns: typeof r.turns === 'number' ? r.turns : entries.length,
+      createdAt: typeof r.createdAt === 'number' ? r.createdAt : 0,
+      updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : 0,
+      participants: parts,
+      entries: entries
+    };
+  }
+
+  function loadHistory() {
+    var raw = null;
+    try { raw = window.localStorage.getItem(HISTORY_KEY); } catch (e) { raw = historyMemory; }
+    historyItems = [];
+    if (!raw) return;
+    try {
+      var arr = JSON.parse(raw);
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function (r, i) {
+        var s = sanitizeRecord(r, i);
+        if (s) historyItems.push(s);
+      });
+    } catch (e) { /* 壊れたデータは無視 */ }
+  }
+
+  function persistHistory() {
+    var raw = JSON.stringify(historyItems);
+    try { window.localStorage.setItem(HISTORY_KEY, raw); } catch (e) { historyMemory = raw; }
+  }
+
+  // 実行中のセッションから保存用レコードを作る（APIキー等の接続設定は含めない）
+  function buildRecord(session) {
+    return {
+      id: session.id,
+      theme: session.theme,
+      mode: session.mode,
+      turns: session.turns,
+      createdAt: session.startedAt,
+      updatedAt: Date.now(),
+      participants: session.snapshot.map(function (p) {
+        return { name: p.name, persona: p.persona, color: p.color, model: p.model, stance: p.stance };
+      }),
+      entries: session.history.map(function (h) {
+        return { kind: h.kind, idx: h.idx || 0, name: h.name, text: h.text, number: h.number || 0 };
+      })
+    };
+  }
+
+  function recSpeechCount(rec) {
+    return rec.entries.filter(function (e) { return e.kind === 'speech'; }).length;
+  }
+
+  function saveHistory(session) {
+    if (!session || !session.id || speechCount(session) === 0) return;
+    var rec = buildRecord(session);
+    var found = false;
+    for (var i = 0; i < historyItems.length; i++) {
+      if (historyItems[i].id === rec.id) { historyItems[i] = rec; found = true; break; }
+    }
+    if (!found) historyItems.push(rec);
+    historyItems.sort(function (a, b) { return b.createdAt - a.createdAt; });
+    if (historyItems.length > HISTORY_MAX) historyItems = historyItems.slice(0, HISTORY_MAX);
+    persistHistory();
+    renderHistory();
+  }
+
+  function renderHistory() {
+    els.historyList.innerHTML = '';
+    els.historyEmpty.hidden = historyItems.length > 0;
+    historyItems.forEach(function (rec) {
+      var li = document.createElement('li');
+      li.className = 'history-item' + (viewed && viewed.id === rec.id ? ' active' : '');
+      li.setAttribute('data-id', rec.id);
+
+      var main = document.createElement('button');
+      main.type = 'button';
+      main.className = 'history-main';
+      var th = document.createElement('span');
+      th.className = 'h-theme';
+      th.textContent = rec.theme || '（テーマなし）';
+      var meta = document.createElement('span');
+      meta.className = 'h-meta';
+      meta.textContent = fmtDate(rec.createdAt) + ' ・ 参加者: ' +
+        rec.participants.map(function (p) { return p.name; }).join('、') + ' ・ 発言数: ' + recSpeechCount(rec);
+      main.appendChild(th);
+      main.appendChild(meta);
+      main.addEventListener('click', function () { viewRecord(rec.id); });
+
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'danger history-del';
+      del.textContent = '削除';
+      del.title = '「' + (rec.theme || '（テーマなし）') + '」の履歴を削除';
+      del.addEventListener('click', function () { deleteRecord(rec.id); });
+
+      li.appendChild(main);
+      li.appendChild(del);
+      els.historyList.appendChild(li);
+    });
+    updateHistoryControls();
+  }
+
+  // 実行中は履歴の表示・削除を無効化（実行中のログを壊さないため）
+  function updateHistoryControls() {
+    var btns = els.historyList.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) btns[i].disabled = state.running;
+    els.historyClear.disabled = state.running || historyItems.length === 0;
+  }
+
+  function setViewed(rec) {
+    viewed = rec;
+    if (rec) {
+      els.viewBanner.textContent = '履歴から表示中: 「' + (rec.theme || '（テーマなし）') + '」（' + fmtDate(rec.createdAt) + '）';
+      els.viewBanner.hidden = false;
+    } else {
+      els.viewBanner.textContent = '';
+      els.viewBanner.hidden = true;
+    }
+  }
+
+  function viewRecord(id) {
+    if (state.running) return;
+    var rec = null;
+    for (var i = 0; i < historyItems.length; i++) if (historyItems[i].id === id) rec = historyItems[i];
+    if (!rec) return;
+    clearError();
+    state.session = null; // 履歴の表示中は、直前のセッションへの操作（まとめ生成・再試行）を行わない
+    setViewed(rec);
+    clearLog();
+    rec.entries.forEach(function (e) {
+      if (e.kind === 'moderator') {
+        addBubble({ name: e.name || '司会者' }, 0, 0, e.text, 'moderator');
+      } else if (e.kind === 'summary') {
+        addBubble({ name: e.name || 'まとめ' }, 0, 0, e.text, 'summary');
+      } else {
+        var p = rec.participants[e.idx] || { name: e.name, color: '#888888' };
+        addBubble({ name: e.name || p.name, color: p.color }, e.idx, e.number, e.text, 'speech');
+      }
+    });
+    els.log.scrollTop = 0;
+    setStatus('履歴を表示しています（発言 ' + recSpeechCount(rec) + ' 件）');
+    updateSummaryBtn();
+    updateExportButtons();
+    renderHistory();
+  }
+
+  // 表示中の会話（履歴表示中はその会話、なければ直近のセッション）が空になった場合の後始末
+  function resetDisplay() {
+    state.session = null;
+    setViewed(null);
+    clearError();
+    showEmptyLog();
+    setStatus('');
+    updateSummaryBtn();
+  }
+
+  function deleteRecord(id) {
+    if (state.running) return;
+    var rec = null;
+    for (var i = 0; i < historyItems.length; i++) if (historyItems[i].id === id) rec = historyItems[i];
+    if (!rec) return;
+    if (!window.confirm('この履歴を削除しますか？\n「' + (rec.theme || '（テーマなし）') + '」\nこの操作は元に戻せません。')) return;
+    historyItems = historyItems.filter(function (r) { return r.id !== id; });
+    persistHistory();
+    if ((viewed && viewed.id === id) || (state.session && state.session.id === id)) resetDisplay();
+    renderHistory();
+  }
+
+  function clearAllHistory() {
+    if (state.running || historyItems.length === 0) return;
+    if (!window.confirm('すべての履歴（' + historyItems.length + ' 件）を削除しますか？\nこの操作は元に戻せません。')) return;
+    historyItems = [];
+    persistHistory();
+    if (viewed || state.session) resetDisplay();
+    renderHistory();
+  }
+
+  // ---- エクスポート ----
+  // 表示中の会話を返す。会話が無ければ null
+  function getExportRecord() {
+    if (viewed) return viewed;
+    var s = state.session;
+    if (s && speechCount(s) > 0) return buildRecord(s);
+    return null;
+  }
+
+  function updateExportButtons() {
+    var has = !!getExportRecord();
+    els.exportMd.disabled = !has;
+    els.exportJson.disabled = !has;
+    els.exportCopy.disabled = !has;
+  }
+
+  function oneLine(s) { return String(s || '').replace(/\s*\n\s*/g, ' ').trim(); }
+
+  function recordToMarkdown(rec) {
+    var debate = rec.mode === 'debate';
+    var L = [];
+    L.push('# AI Talk Arena 会話ログ');
+    L.push('');
+    L.push('- テーマ: ' + rec.theme);
+    L.push('- 会話モード: ' + MODES[rec.mode].label);
+    L.push('- 日時: ' + fmtDate(rec.createdAt));
+    L.push('- 最大ターン数: ' + rec.turns);
+    L.push('- 発言数: ' + recSpeechCount(rec));
+    L.push('');
+    L.push('## 参加者');
+    L.push('');
+    rec.participants.forEach(function (p) {
+      var line = '- ' + p.name;
+      if (debate) line += '（立場: ' + (STANCES[p.stance] || '中立') + '）';
+      if (oneLine(p.persona)) line += ' — ' + oneLine(p.persona);
+      L.push(line);
+    });
+    L.push('');
+    L.push('## 会話');
+    L.push('');
+    rec.entries.forEach(function (e) {
+      if (e.kind === 'moderator') L.push('### 司会者');
+      else if (e.kind === 'summary') L.push('### まとめ');
+      else L.push('### #' + e.number + ' ' + e.name);
+      L.push('');
+      L.push(e.text);
+      L.push('');
+    });
+    return L.join('\n');
+  }
+
+  function recordToJson(rec) {
+    var data = {
+      app: 'AI Talk Arena',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      theme: rec.theme,
+      mode: rec.mode,
+      modeLabel: MODES[rec.mode].label,
+      maxTurns: rec.turns,
+      createdAt: new Date(rec.createdAt).toISOString(),
+      participants: rec.participants.map(function (p) {
+        return { name: p.name, persona: p.persona, color: p.color, model: p.model, stance: p.stance, stanceLabel: STANCES[p.stance] || '中立' };
+      }),
+      messages: rec.entries.map(function (e, i) {
+        return { order: i + 1, kind: e.kind, speaker: e.name, text: e.text, number: e.kind === 'speech' ? e.number : null };
+      })
+    };
+    return JSON.stringify(data, null, 2);
+  }
+
+  function exportFileName(rec, ext) {
+    var t = String(rec.theme || '').replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20);
+    return 'ai-talk-arena_' + (t ? t + '_' : '') + fmtStamp(rec.createdAt) + '.' + ext;
+  }
+
+  function downloadFile(filename, mime, text) {
+    var blob = new Blob([text], { type: mime + ';charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  }
+
+  function setExportMsg(msg) {
+    els.exportMsg.textContent = msg;
+    if (exportMsgTimer) clearTimeout(exportMsgTimer);
+    exportMsgTimer = msg ? setTimeout(function () { els.exportMsg.textContent = ''; exportMsgTimer = null; }, 4000) : null;
+  }
+
+  function legacyCopy(text) {
+    return new Promise(function (resolve, reject) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      if (ok) resolve(); else reject(new Error('copy failed'));
+    });
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(null, function () { return legacyCopy(text); });
+    }
+    return legacyCopy(text);
+  }
+
+  els.exportMd.addEventListener('click', function () {
+    var rec = getExportRecord();
+    if (!rec) return;
+    downloadFile(exportFileName(rec, 'md'), 'text/markdown', recordToMarkdown(rec));
+    setExportMsg('Markdownファイルをダウンロードしました');
+  });
+  els.exportJson.addEventListener('click', function () {
+    var rec = getExportRecord();
+    if (!rec) return;
+    downloadFile(exportFileName(rec, 'json'), 'application/json', recordToJson(rec));
+    setExportMsg('JSONファイルをダウンロードしました');
+  });
+  els.exportCopy.addEventListener('click', function () {
+    var rec = getExportRecord();
+    if (!rec) return;
+    copyText(recordToMarkdown(rec)).then(function () {
+      setExportMsg('コピーしました');
+    }, function () {
+      setExportMsg('コピーに失敗しました（ブラウザのクリップボード権限を確認してください）');
+    });
+  });
+  els.historyClear.addEventListener('click', clearAllHistory);
+
+  els.start.addEventListener('click', startConversation);
+  els.stop.addEventListener('click', stopConversation);
+  els.retry.addEventListener('click', retryConversation);
+  els.pause.addEventListener('click', togglePause);
+  els.summaryBtn.addEventListener('click', startManualSummary);
+  els.modSend.addEventListener('click', sendModerator);
+  els.modInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendModerator(); }
+  });
+  els.theme.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); startConversation(); }
+  });
+
+  renderPresets();
+  els.summaryToggle.checked = convSettings.summary;
+  renderParticipants();
+  applyModeUi();
+  fillSettingsForm();
+  updateBadge();
+  updatePauseUi();
+  updateSummaryBtn();
+  loadHistory();
+  renderHistory();
+  updateExportButtons();
+})();
+</script>
+</body>
+</html>
