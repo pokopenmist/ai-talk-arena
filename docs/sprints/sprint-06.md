@@ -1,6 +1,6 @@
 ---
 sprint: 6
-status: in_progress
+status: pass
 attempt: 1
 max_attempts: 3
 ---
@@ -55,3 +55,23 @@ max_attempts: 3
   - 議論の履歴の「声」は `voiceName` に `"marin / cinder"`（参加者A / B の順）で保存。
   - テーマ・参加者名などの入力欄が複数ラベルを持つため、`#duel-*` の id を使うのが確実（「声」の部分一致は Sprint 5 の `#voice-voice` とも重なる）。
 - アプリの起動方法: ビルド不要。`D:\dev\conversation_api\index.html` をブラウザで直接開く（`file://`）、または `D:\dev\conversation_api` で `python -m http.server 8000` を実行して `http://localhost:8000/` を開く。AI同士の音声議論のデモは、音声用キー未設定のまま「利用モード」で「AI同士の音声議論」を選び、テーマを入力して「議論を開始」を押す。実接続の検証は、設定で音声用キーを保存して「デモモード」のチェックを外し（設定画面の判定表示で「音声APIモード」になっていることを確認）、`page.route('https://api.openai.com/v1/live/sessions', …)` でモックする（マイクは使わないので `getUserMedia` のスタブは不要）。
+
+### 評価結果 (Attempt 1) — 2026-12-10
+- 総合判定: PASS
+- 検証方法: python -m http.server で配信し Playwright で操作。実APIは page.route でモック、getUserMedia はスタブで回数計測、制限時間は page.clock。
+- 基準1（モード切替・A/B・声・最初の話者・制限時間・開始/停止・接続状態・残り時間）: PASS
+- 基準2（声の既定値が異なる・同じ声はエラー）: PASS — A=marin、B=cinder
+- 基準3（テーマ空はエラー）: PASS
+- 基準4（音声デモ: 外部リクエスト0・getUserMedia 0・交互の吹き出し）: PASS
+- 基準5（injectEvent A/B、input_transcript は吹き出しにしない、1500ms 閾値）: PASS
+- 基準6（停止・履歴・エクスポート）: PASS
+- 基準7（制限時間で自動終了）: PASS — 1分で 61 秒時点に両セッション終了・履歴保存
+- 基準8（実接続 POST ちょうど2回、instructions/voice が別）: PASS
+- 基準9（初期メッセージは最初の話者のみ）: PASS
+- 基準10（マイクを使わない）: PASS
+- 基準11（片側エラーで両方閉じる）: PASS — A/B 双方で 401/429/503/abort/不正SDP
+- 基準12（error / session.closed 注入）: PASS
+- 基準13（経過時間・概算料金・入力欄の無効化）: PASS
+- 基準14（Sprint 1〜5 回帰・375px）: PASS
+- FAILの詳細: なし
+- 補足: #demo-status は追従し、トグル表示と音声判定の食い違い時は警告文を表示。実WebRTCでの実音声ルーティングは未検証（スコープ外）。
