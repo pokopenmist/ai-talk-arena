@@ -482,6 +482,12 @@
         </div>
         <div class="hint">PDF のときだけ有効です。実際のAPI利用時、現在のページの画像（1枚）を説明の根拠として送信します（デモモードでは送信しません）。</div>
 
+        <div class="check-row">
+          <input type="checkbox" id="explain-speak">
+          <label for="explain-speak" style="margin:0;">説明を読み上げる</label>
+        </div>
+        <div class="hint" id="explain-speak-note">ブラウザの音声合成（日本語）で、説明と回答を読み上げます。ONのときは、自動で次へ進む前に読み上げの終了を待ちます。</div>
+
         <div class="buttons">
           <button type="button" id="explain-start" disabled>説明を開始</button>
           <button type="button" id="explain-pause" class="secondary" disabled>一時停止</button>
@@ -865,6 +871,8 @@
     explainSpeaker: document.getElementById('explain-speaker'),
     explainAuto: document.getElementById('explain-auto'),
     explainImage: document.getElementById('explain-image'),
+    explainSpeak: document.getElementById('explain-speak'),
+    explainSpeakNote: document.getElementById('explain-speak-note'),
     explainStart: document.getElementById('explain-start'),
     explainPause: document.getElementById('explain-pause'),
     explainPrev: document.getElementById('explain-prev'),
@@ -942,7 +950,8 @@
     gen: null, waitTimer: null, session: null,
     qa: null,            // 回答待ち・回答生成中の質問 { slide, text, status: 'waiting'|'generating', cfg, entry }
     qaFailed: null,      // 回答の生成に失敗した質問（「再試行」で同じ質問への回答をやり直す）
-    awaitContinue: false // 回答後の自動再開がOFFのため、「説明を続ける」待ちか
+    awaitContinue: false, // 回答後の自動再開がOFFのため、「説明を続ける」待ちか
+    speaking: null       // 読み上げ中の発話 { cont }（終了を待って次の進行に移る）。読み上げていなければ null
   };
   // 回答の生成待ち・生成中（質疑応答）かどうか。この間は進行操作・説明役の変更・ファイルの読み込みをロックする
   function isAnswering() { return !!(explain.qa || (explain.gen && explain.gen.kind === 'answer')); }
@@ -2037,14 +2046,21 @@
       };
     });
     var entries = r.entries.filter(function (e) { return e && typeof e === 'object' && typeof e.text === 'string'; }).map(function (e) {
+      var isDoc = r.type === 'doc';
       var kind = e.kind === 'moderator' || e.kind === 'summary' || e.kind === 'user' ? e.kind : 'speech';
-      return {
+      if (isDoc) kind = e.kind === 'question' || e.kind === 'answer' ? e.kind : 'explain';
+      var out = {
         kind: kind,
         idx: typeof e.idx === 'number' ? e.idx : 0,
         name: typeof e.name === 'string' ? e.name : '',
         text: e.text,
         number: typeof e.number === 'number' ? e.number : 0
       };
+      if (isDoc) {
+        out.slide = typeof e.slide === 'number' ? e.slide : 0;
+        out.empty = !!e.empty;
+      }
+      return out;
     });
     return {
       id: typeof r.id === 'string' && r.id ? r.id : 'legacy' + i,
@@ -2055,9 +2071,12 @@
       updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : 0,
       participants: parts,
       entries: entries,
-      type: r.type === 'voice' ? 'voice' : (r.type === 'duel' ? 'duel' : 'text'),
+      type: r.type === 'voice' ? 'voice' : (r.type === 'duel' ? 'duel' : (r.type === 'doc' ? 'doc' : 'text')),
       voiceName: typeof r.voiceName === 'string' ? r.voiceName : '',
-      voiceModel: typeof r.voiceModel === 'string' ? r.voiceModel : ''
+      voiceModel: typeof r.voiceModel === 'string' ? r.voiceModel : '',
+      fileName: typeof r.fileName === 'string' ? r.fileName : '',
+      docKind: r.docKind === 'pptx' ? 'pptx' : (r.docKind === 'pdf' ? 'pdf' : ''),
+      slideCount: typeof r.slideCount === 'number' ? r.slideCount : 0
     };
   }
 
@@ -2083,6 +2102,7 @@
 
   // 実行中のセッションから保存用レコードを作る（APIキー等の接続設定は含めない）
   function buildRecord(session) {
+    if (session.type === 'doc') return buildDocRecord(session);
     return {
       id: session.id,
       theme: session.theme,
@@ -2102,7 +2122,36 @@
     };
   }
 
+  // 資料説明セッションから保存用レコードを作る。ファイル名・スライド数・説明/質問/回答のテキストだけを保存し、
+  // 元ファイルの中身やページ画像は含めない
+  function buildDocRecord(s) {
+    var sp = s.speaker;
+    return {
+      id: s.id,
+      theme: s.fileName,
+      mode: 'free',
+      turns: 0,
+      createdAt: s.startedAt,
+      updatedAt: Date.now(),
+      participants: [{ name: sp.name, persona: sp.persona, color: sp.color, model: sp.model || '', stance: 'neutral' }],
+      entries: s.history.map(function (h) {
+        return {
+          kind: h.kind, idx: 0, number: 0, slide: h.slide, empty: !!h.empty,
+          name: h.kind === 'question' ? USER_LABEL : (h.name || sp.name),
+          text: h.text
+        };
+      }),
+      type: 'doc',
+      voiceName: '',
+      voiceModel: '',
+      fileName: s.fileName,
+      docKind: s.kind === 'pptx' ? 'pptx' : 'pdf',
+      slideCount: s.total
+    };
+  }
+
   function typeLabelOf(rec) {
+    if (rec.type === 'doc') return '資料説明';
     return rec.type === 'duel' ? 'AI同士の音声議論' : (rec.type === 'voice' ? '音声対話' : 'テキスト会話');
   }
 
@@ -2113,11 +2162,13 @@
   }
 
   function recSpeechCount(rec) {
+    if (rec.type === 'doc') return rec.entries.length;
     return rec.entries.filter(function (e) { return e.kind === 'speech' || e.kind === 'user'; }).length;
   }
 
   function saveHistory(session) {
-    if (!session || !session.id || speechCount(session) === 0) return;
+    if (!session || !session.id) return;
+    if (session.type === 'doc' ? session.history.length === 0 : speechCount(session) === 0) return;
     var rec = buildRecord(session);
     var found = false;
     for (var i = 0; i < historyItems.length; i++) {
@@ -2143,7 +2194,7 @@
       main.className = 'history-main';
       var th = document.createElement('span');
       th.className = 'h-theme';
-      if (rec.type === 'voice' || rec.type === 'duel') {
+      if (rec.type === 'voice' || rec.type === 'duel' || rec.type === 'doc') {
         var tb = document.createElement('span');
         tb.className = 'h-type';
         tb.textContent = typeLabelOf(rec);
@@ -2152,8 +2203,11 @@
       th.appendChild(document.createTextNode(rec.theme || (rec.type === 'voice' ? '（テーマなし・自由に会話）' : '（テーマなし）')));
       var meta = document.createElement('span');
       meta.className = 'h-meta';
-      meta.textContent = fmtDate(rec.createdAt) + ' ・ ' + (rec.type === 'voice' ? '相手: ' : '参加者: ') +
-        rec.participants.map(function (p) { return p.name; }).join('、') + ' ・ 発言数: ' + recSpeechCount(rec);
+      meta.textContent = rec.type === 'doc'
+        ? fmtDate(rec.createdAt) + ' ・ 説明役: ' + rec.participants.map(function (p) { return p.name; }).join('、') +
+          ' ・ スライド数: ' + rec.slideCount + ' ・ 発言数: ' + recSpeechCount(rec)
+        : fmtDate(rec.createdAt) + ' ・ ' + (rec.type === 'voice' ? '相手: ' : '参加者: ') +
+          rec.participants.map(function (p) { return p.name; }).join('、') + ' ・ 発言数: ' + recSpeechCount(rec);
       main.appendChild(th);
       main.appendChild(meta);
       main.addEventListener('click', function () { viewRecord(rec.id); });
@@ -2182,7 +2236,7 @@
   function setViewed(rec) {
     viewed = rec;
     if (rec) {
-      els.viewBanner.textContent = '履歴から表示中: ' + (rec.type === 'voice' || rec.type === 'duel' ? '[' + typeLabelOf(rec) + '] ' : '') + '「' + (rec.theme || '（テーマなし）') + '」（' + fmtDate(rec.createdAt) + '）';
+      els.viewBanner.textContent = '履歴から表示中: ' + (rec.type === 'voice' || rec.type === 'duel' || rec.type === 'doc' ? '[' + typeLabelOf(rec) + '] ' : '') + '「' + (rec.theme || '（テーマなし）') + '」（' + fmtDate(rec.createdAt) + '）';
       els.viewBanner.hidden = false;
     } else {
       els.viewBanner.textContent = '';
@@ -2199,6 +2253,10 @@
     state.session = null; // 履歴の表示中は、直前のセッションへの操作（まとめ生成・再試行）を行わない
     setViewed(rec);
     clearLog();
+    if (rec.type === 'doc') {
+      viewDocRecord(rec);
+      return;
+    }
     rec.entries.forEach(function (e) {
       if (e.kind === 'moderator') {
         addBubble({ name: e.name || '司会者' }, 0, 0, e.text, 'moderator');
@@ -2213,6 +2271,23 @@
     });
     els.log.scrollTop = 0;
     setStatus('履歴を表示しています（発言 ' + recSpeechCount(rec) + ' 件）');
+    updateSummaryBtn();
+    updateExportButtons();
+    renderHistory();
+  }
+
+  // 資料説明の履歴を、元と同じ順序・本文・区別表示（説明／質問／回答、スライド番号ラベル）で再表示する
+  function viewDocRecord(rec) {
+    var p0 = rec.participants[0] || { name: '説明役', color: '#888888' };
+    addNotice('元の資料は保存されていません（説明・質疑のテキストだけを表示しています）');
+    rec.entries.forEach(function (e) {
+      var sp = { name: e.name || p0.name, color: p0.color };
+      if (e.kind === 'question') addQaBubble('question', sp, e.slide, rec.slideCount, e.text);
+      else if (e.kind === 'answer') addQaBubble('answer', sp, e.slide, rec.slideCount, e.text);
+      else addExplainBubble(sp, e.slide, rec.slideCount, e.text, e.empty);
+    });
+    els.log.scrollTop = 0;
+    setStatus('履歴を表示しています（資料説明: ' + rec.fileName + '、発言 ' + recSpeechCount(rec) + ' 件）');
     updateSummaryBtn();
     updateExportButtons();
     renderHistory();
@@ -2255,6 +2330,8 @@
     if (viewed) return viewed;
     var s = state.session;
     if (s && speechCount(s) > 0) return buildRecord(s);
+    // 資料説明の進行中・終了後のセッション（テキスト会話などが後から始まっていなければ）
+    if (!s && explain.session && explain.session.history.length > 0) return buildDocRecord(explain.session);
     return null;
   }
 
@@ -2267,7 +2344,62 @@
 
   function oneLine(s) { return String(s || '').replace(/\s*\n\s*/g, ' ').trim(); }
 
+  var DOC_KIND_LABEL = { explain: '説明', question: '質問', answer: '回答' };
+
+  function docRecordToMarkdown(rec) {
+    var sp = rec.participants[0] || { name: '' };
+    var L = [];
+    L.push('# AI Talk Arena 資料説明ログ');
+    L.push('');
+    L.push('- 種別: 資料説明');
+    L.push('- ファイル名: ' + rec.fileName);
+    L.push('- スライド数: ' + rec.slideCount);
+    L.push('- 説明役: ' + sp.name + (oneLine(sp.persona) ? ' — ' + oneLine(sp.persona) : ''));
+    L.push('- 日時: ' + fmtDate(rec.createdAt));
+    L.push('- 発言数: ' + recSpeechCount(rec));
+    L.push('');
+    L.push('## 説明と質疑');
+    L.push('');
+    rec.entries.forEach(function (e) {
+      var label = DOC_KIND_LABEL[e.kind] || '説明';
+      var who = e.kind === 'question' ? (e.name || USER_LABEL) : (e.name || sp.name);
+      L.push('### [' + label + '] スライド ' + e.slide + '/' + rec.slideCount + ' ' + who);
+      L.push('');
+      L.push(e.text);
+      L.push('');
+    });
+    return L.join('\n');
+  }
+
+  function docRecordToJson(rec) {
+    var sp = rec.participants[0] || { name: '', persona: '' };
+    var data = {
+      app: 'AI Talk Arena',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      type: 'doc',
+      typeLabel: '資料説明',
+      fileName: rec.fileName,
+      fileType: rec.docKind,
+      slideCount: rec.slideCount,
+      speaker: { name: sp.name, persona: sp.persona },
+      createdAt: new Date(rec.createdAt).toISOString(),
+      messages: rec.entries.map(function (e, i) {
+        return {
+          order: i + 1,
+          kind: e.kind,
+          kindLabel: DOC_KIND_LABEL[e.kind] || '説明',
+          slide: e.slide,
+          speaker: e.kind === 'question' ? (e.name || USER_LABEL) : (e.name || sp.name),
+          text: e.text
+        };
+      })
+    };
+    return JSON.stringify(data, null, 2);
+  }
+
   function recordToMarkdown(rec) {
+    if (rec.type === 'doc') return docRecordToMarkdown(rec);
     var debate = rec.mode === 'debate';
     var L = [];
     L.push('# AI Talk Arena 会話ログ');
@@ -2313,6 +2445,7 @@
   }
 
   function recordToJson(rec) {
+    if (rec.type === 'doc') return docRecordToJson(rec);
     var data = {
       app: 'AI Talk Arena',
       version: 1,
@@ -4376,6 +4509,69 @@
     if (explain.waitTimer) { clearTimeout(explain.waitTimer); explain.waitTimer = null; }
   }
 
+  // ---- 読み上げ（Sprint 10。ブラウザの SpeechSynthesis）----
+  // ONのとき、説明・回答が表示されるたびに読み上げる。読み上げ中は自動進行が終了（onend / end イベント）を待つ。
+  // 一時停止・説明の終了・質問の送信・スライド移動では cancelSpeech() で読み上げを止める。
+  function speechSupported() {
+    var ss = window.speechSynthesis;
+    return !!(ss && typeof ss.speak === 'function' && window.SpeechSynthesisUtterance);
+  }
+  function speechEnabled() { return speechSupported() && els.explainSpeak.checked; }
+
+  // 読み上げを止める（読み上げ待ちの進行は破棄する。続きの処理は呼ばない）
+  function cancelSpeech() {
+    explain.speaking = null;
+    var ss = window.speechSynthesis;
+    if (ss && typeof ss.cancel === 'function') { try { ss.cancel(); } catch (e) { /* 無視 */ } }
+  }
+
+  // text を読み上げ、終了したら cont を呼ぶ。読み上げない設定のときは即 cont を呼ぶ
+  function speakThen(text, cont) {
+    if (!speechEnabled()) { cont(); return; }
+    var tok = { cont: cont };
+    explain.speaking = tok;
+    var finished = false;
+    function done() {
+      if (finished) return;
+      finished = true;
+      if (explain.speaking !== tok) return; // 取り消し済み
+      explain.speaking = null;
+      updateExplainUi();
+      cont();
+    }
+    setExplainStatus('読み上げ中…');
+    try {
+      var u = new window.SpeechSynthesisUtterance(text);
+      u.lang = 'ja-JP';
+      u.onend = done;
+      u.onerror = done;
+      if (typeof u.addEventListener === 'function') {
+        try { u.addEventListener('end', done); u.addEventListener('error', done); } catch (e) { /* 無視 */ }
+      }
+      window.speechSynthesis.speak(u);
+    } catch (e) {
+      done();
+    }
+  }
+
+  function updateSpeakUi() {
+    var ok = speechSupported();
+    els.explainSpeak.disabled = !ok;
+    if (!ok) els.explainSpeak.checked = false;
+    els.explainSpeakNote.textContent = ok
+      ? 'ブラウザの音声合成（日本語）で、説明と回答を読み上げます。ONのときは、自動で次へ進む前に読み上げの終了を待ちます。'
+      : 'このブラウザは読み上げに対応していません';
+  }
+
+  // ---- 履歴への保存（資料説明）----
+  // 全スライドの説明後・「説明を終了」・終了後の質疑の回答後に保存する。同じセッションは同じ履歴項目を更新する
+  function saveExplainHistory() {
+    var s = explain.session;
+    if (!s) return;
+    s.type = 'doc';
+    saveHistory(s);
+  }
+
   function updateExplainUi() {
     var doc = docs.doc;
     var running = explain.phase === 'running';
@@ -4395,6 +4591,7 @@
     updateJumpBtn();
     els.explainSpeaker.disabled = locked;
     els.explainImage.disabled = !doc || doc.kind !== 'pdf';
+    updateSpeakUi();
     // 説明の進行中は、ファイルの読み込みを無効化する
     els.docPick.disabled = locked;
     els.docFile.disabled = locked;
@@ -4443,6 +4640,7 @@
 
   // 資料が替わった・破棄されたときに、説明セッションと進行状態を初期化する
   function resetExplainSession() {
+    cancelSpeech();
     cancelExplainGen();
     clearExplainWait();
     clearExplainError();
@@ -4486,6 +4684,7 @@
     var idx = Number(els.explainSpeaker.value) || 0;
     var p = participants[idx] || participants[0];
     if (!p.name.trim()) { showExplainError('説明役の名前を入力してください'); return; }
+    cancelSpeech();
     cancelExplainGen();
     clearExplainWait();
     explain.qa = null;
@@ -4502,6 +4701,7 @@
   function explainSlide(n) {
     var s = explain.session, doc = docs.doc;
     if (!s || !doc || n < 1 || n > s.total) return;
+    cancelSpeech();
     cancelExplainGen();
     clearExplainWait();
     clearExplainError();
@@ -4562,11 +4762,14 @@
   // スライド n の説明を確定してログに追加し、次の進行へ
   function completeExplain(s, n, text, isEmptyRow) {
     var sp = s.speaker;
-    s.history.push({ kind: 'explain', slide: n, idx: sp.idx, name: sp.name, text: text });
+    s.history.push({ kind: 'explain', slide: n, idx: sp.idx, name: sp.name, text: text, empty: !!isEmptyRow });
     s.completed[n] = true;
     addExplainBubble(sp, n, s.total, text, isEmptyRow);
     updateExplainUi();
-    advanceExplain();
+    if (n >= s.total && !explain.qa) saveExplainHistory(); // 最後のスライドの説明が表示された時点で保存（読み上げの終了は待たない）
+    // 質問が回答待ちのときは読み上げず、すぐ回答に移る。説明が表示されたら読み上げ、終了を待って次の進行へ
+    if (explain.qa) advanceExplain();
+    else speakThen(text, advanceExplain);
   }
 
   // 現在スライドの説明が完了した後（または再開時）の進行: 完了 → 一時停止 → 自動進行 の順に判断する
@@ -4577,6 +4780,7 @@
       if (explain.qa.status === 'waiting') startAnswer();
       return;
     }
+    if (explain.speaking) return; // 読み上げ中は、終了を待ってから進行する
     var n = explain.current;
     if (n >= s.total) { finishExplainAll(); return; }
     if (explain.paused) {
@@ -4603,6 +4807,7 @@
     addNotice(EXPLAIN_MSG.done);
     setExplainStatus(EXPLAIN_MSG.done + '（全 ' + (s ? s.total : 0) + ' 枚）');
     updateExplainUi();
+    saveExplainHistory();
   }
 
   function stallExplain(n, err) {
@@ -4645,6 +4850,7 @@
     }
     var s = explain.session;
     s.cfg = cfg;
+    cancelSpeech();             // 質問を送信したら読み上げを止める
     clearExplainError();
     clearExplainWait();
     explain.stalled = null;     // エラー停止中の質問でも受け付ける（回答後はそのスライドからやり直す）
@@ -4705,14 +4911,30 @@
     s.history.push({ kind: 'answer', slide: q.slide, idx: sp.idx, name: sp.name, text: text });
     addQaBubble('answer', sp, q.slide, s.total, text);
     explain.qa = null;
+    // 全スライドの説明後・説明の終了後の質問は、回答が表示された時点で同じ履歴項目を更新する（読み上げの終了は待たない）
+    if (explain.phase === 'done' || explain.phase === 'ended') saveExplainHistory();
+    updateExplainUi(); // 回答の表示で、進行操作のロックを解除する
+    // 回答を読み上げ、終了を待ってから説明の再開などの進行に移る
+    speakThen(text, function () { afterAnswer(s); });
+  }
+
+  // 回答（と読み上げ）が終わった後の進行
+  function afterAnswer(s) {
+    if (explain.session !== s || explain.qa || explain.gen) return;
     if (explain.phase !== 'running') {
       // 説明の開始前・全スライドの説明後・説明の終了後の質問では、回答後に説明は再開しない
       setExplainStatus('回答しました。');
       updateExplainUi();
       return;
     }
-    explain.paused = false;
     var next = explainResumeSlide(); // 紐付けたスライドの説明が完了していれば次のスライド、未完了ならそのスライド自身
+    if (explain.paused) {
+      // 一時停止中の質問は、回答後も一時停止を維持する（「再開」で続きのスライドから説明する）
+      if (next > s.total) { finishExplainAll(); return; }
+      setExplainStatus('回答しました。一時停止中です。「再開」を押すと ' + slideLabel(next, s.total) + ' から説明を再開します。');
+      updateExplainUi();
+      return;
+    }
     if (next > s.total) { finishExplainAll(); return; }
     if (els.qaAutoResume.checked) {
       setExplainStatus('回答しました。約' + Math.round(EXPLAIN_WAIT_MS / 1000) + '秒後に ' + slideLabel(next, s.total) + ' から説明を再開します…');
@@ -4789,6 +5011,7 @@
   function togglePauseExplain() {
     if (explain.phase !== 'running' || explain.stalled || isAnswering()) return;
     var s = explain.session;
+    cancelSpeech(); // 一時停止・再開のどちらでも、読み上げ中の音声は止める
     if (!explain.paused) {
       explain.paused = true;
       clearExplainWait(); // 待ち時間中なら進行を止める（生成中の説明はそのまま完了させる）
@@ -4811,6 +5034,7 @@
     if (!(explain.phase === 'running' || isAnswering())) return;
     var wasRunning = explain.phase === 'running';
     var wasAnswering = isAnswering();
+    cancelSpeech();
     cancelExplainGen(); // 生成中の説明（回答）は中止し、ログには追加しない（質問の吹き出しは残る）
     clearExplainWait();
     clearExplainError();
@@ -4828,6 +5052,7 @@
       setExplainStatus('回答の生成を中止しました。');
     }
     updateExplainUi();
+    saveExplainHistory(); // 終了した時点で履歴に保存する（質問の吹き出しだけ残った場合も含む）
   }
 
   els.explainStart.addEventListener('click', startExplain);
@@ -4847,6 +5072,11 @@
   });
   els.qaAsk.addEventListener('click', askQuestion);
   els.qaContinue.addEventListener('click', continueExplain);
+  els.explainSpeak.addEventListener('change', function () {
+    // 読み上げ中にOFFにしたら、その場で読み上げを止めて進行を続ける
+    var tok = explain.speaking;
+    if (!els.explainSpeak.checked && tok) { cancelSpeech(); tok.cont(); }
+  });
   els.explainAuto.addEventListener('change', function () {
     // 待機中に「自動で次へ進む」の設定を切り替えたら、その場で進行を組み直す
     var s = explain.session;
@@ -4871,6 +5101,7 @@
   renderHistory();
   updateExportButtons();
   updateExplainUi();
+  updateSpeakUi();
 })();
 </script>
 </body>
