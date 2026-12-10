@@ -1,6 +1,6 @@
 ---
 sprint: 11
-status: in_progress
+status: pass
 attempt: 1
 max_attempts: 3
 ---
@@ -53,3 +53,23 @@ Playwright（Python、`page.clock` で時間進行）で、ローカルの静的
   - 質問の回答待ちの間に完了した説明は、Sprint 10 と同様に音声化しない。
   - 利用モード切替は、GPT-Live 稼働中に限り説明中でも可能（他の場合は従来どおり説明中は切替不可）。
 - アプリの起動方法: ビルド不要。`D:\dev\conversation_api\index.html` をブラウザで直接開く（`file://`）、または `D:\dev\conversation_api` で `python -m http.server 8000` を実行して `http://localhost:8000/` を開く。「利用モード」で「資料説明」→ `tests/fixtures/sample.pdf` 等を読み込み →「音声エンジン」で「GPT-Live」を選び「説明を開始」。音声用キー未設定なら音声デモモード。実接続は「設定」で音声用 OpenAI APIキーを保存し、デモモードをOFFにする。
+
+### 評価結果 (Attempt 1) — 2026-12-10
+- 総合判定: PASS
+- 検証方法: python -m http.server 8812 + Playwright(Python)、page.clock。実接続経路はページ内 fetch 差し替え＋応答側 RTCPeerConnection のループバックで確認。
+- 基準1（音声エンジン選択・設定UI・保存、ブラウザ読み上げは Sprint 10 のまま）: PASS
+- 基準2（実接続 POST 1回・ヘッダー/ボディ・instructions に資料概要、getUserMedia 0回）: PASS
+- 基準3（音声デモモード）: PASS
+- 基準4（instructions.append → commentary.append、delegation_id null）: PASS
+- 基準5（1200文字の分割、連結一致）: PASS
+- 基準6（output_transcript は吹き出しにならない）: PASS
+- 基準7（発話完了 2000ms 判定後の自動進行、OFF で進まない）: PASS
+- 基準8（silent 時の再促しとスキップ）: PASS
+- 基準9（テキスト質問への回答を音声化）: PASS
+- 基準10（一時停止 mute / 再開 unmute）: PASS
+- 基準11（終了・モード切替で session.close、closed 未着でも未接続に）: PASS
+- 基準12（音声エラー時の縮退、テキスト説明は継続）: PASS
+- 基準13（経過時間・概算料金・設定ロック）: PASS
+- 基準14（回帰、375px）: PASS
+- FAILの詳細: なし
+- 備考: 実際の OpenAI サーバーとの通信・音声品質は未確認。
