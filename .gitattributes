@@ -1,0 +1,4 @@
+tests/fixtures/*.pdf binary
+tests/fixtures/*.ppt binary
+tests/fixtures/*.pptx binary
+lib/** -text

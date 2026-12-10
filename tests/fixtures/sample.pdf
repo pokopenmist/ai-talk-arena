@@ -1,0 +1,87 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 450] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 88 >>
+stream
+BT
+/F1 28 Tf
+60 400 Td
+(FIXTURE-PDF-PAGE-1) Tj
+ET
+0.85 0.12 0.12 rg
+100 250 200 120 re
+f
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 450] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 251 >>
+stream
+BT
+/F1 28 Tf
+60 400 Td
+(FIXTURE-PDF-PAGE-2) Tj
+ET
+0.10 0.30 0.85 rg
+390 300 m
+390 349.707 349.707 390 300 390 c
+250.293 390 210 349.707 210 300 c
+210 250.293 250.293 210 300 210 c
+349.707 210 390 250.293 390 300 c
+f
+0.95 0.80 0.10 rg
+60 120 80 80 re
+f
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 450] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 136 >>
+stream
+BT
+/F1 28 Tf
+60 400 Td
+(FIXTURE-PDF-PAGE-3) Tj
+ET
+0.10 0.60 0.25 rg
+300 400 m
+150 180 l
+450 180 l
+f
+0.55 0.20 0.70 rg
+60 100 480 30 re
+f
+endstream
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000323 00000 n 
+0000000461 00000 n 
+0000000587 00000 n 
+0000000889 00000 n 
+0000001015 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1202
+%%EOF

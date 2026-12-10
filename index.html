@@ -286,6 +286,50 @@
   }
   .demo-status .warn-line { color: var(--danger); font-weight: bold; margin-top: 4px; }
   .demo-status .warn-line[hidden] { display: none; }
+  /* 資料説明モード */
+  .doc-box { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: #f8f9fc; }
+  .doc-pick-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: relative; }
+  .doc-file-input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .doc-drop {
+    margin-top: 10px; padding: 18px 12px; text-align: center; color: var(--muted);
+    border: 2px dashed #adb5bd; border-radius: 8px; background: #fff; cursor: pointer; overflow-wrap: anywhere;
+  }
+  .doc-drop.over { border-color: var(--accent); background: #edf2ff; color: var(--accent); }
+  .doc-loading { margin-top: 10px; color: #1864ab; font-weight: bold; }
+  .doc-info { margin-top: 10px; font-size: 0.92rem; overflow-wrap: anywhere; }
+  .doc-empty { color: var(--muted); font-size: 0.92rem; }
+  .doc-grid { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; }
+  .doc-thumbs { display: flex; flex-direction: column; gap: 8px; max-height: 560px; overflow-y: auto; padding: 2px; }
+  .doc-thumb {
+    position: relative; display: block; width: 100%; text-align: left; padding: 6px 6px 6px 26px; min-height: 0;
+    background: #fff; color: var(--text); border: 2px solid var(--border); border-radius: 6px; cursor: pointer; flex: 0 0 auto;
+  }
+  .doc-thumb:hover { background: #f8f9fc; }
+  .doc-thumb.selected { border-color: var(--accent); background: #edf2ff; box-shadow: 0 0 0 2px rgba(59, 91, 219, 0.25); }
+  .doc-thumb-num {
+    position: absolute; left: 4px; top: 4px; min-width: 18px; text-align: center; font-size: 0.78rem; font-weight: bold;
+    background: #495057; color: #fff; border-radius: 4px; padding: 0 3px;
+  }
+  .doc-thumb.selected .doc-thumb-num { background: var(--accent); }
+  .doc-thumb canvas { display: block; width: 100%; height: auto; background: #fff; border: 1px solid #dee2e6; }
+  .doc-thumb-text { display: block; font-size: 0.72rem; line-height: 1.35; overflow: hidden; max-height: 5.6em; overflow-wrap: anywhere; }
+  .doc-thumb-text .t { display: block; font-weight: bold; }
+  .doc-thumb-text .b { display: block; color: #495057; }
+  .doc-main { min-width: 0; }
+  .doc-main-label { font-weight: bold; margin-bottom: 6px; }
+  .doc-visual { background: #e9ecef; border: 1px solid var(--border); border-radius: 6px; padding: 6px; text-align: center; }
+  .doc-visual canvas { max-width: 100%; height: auto; background: #fff; }
+  .doc-text-box { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+  .doc-text-box h3 { margin: 0 0 6px; font-size: 0.92rem; color: var(--muted); }
+  .doc-text-box h4 { margin: 8px 0 2px; font-size: 0.85rem; color: #1864ab; }
+  .doc-text-box h4:first-of-type { margin-top: 0; }
+  .doc-text-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.95rem; max-height: 320px; overflow-y: auto; }
+  .doc-text-body.none { color: var(--muted); }
+  @media (max-width: 760px) {
+    .doc-grid { grid-template-columns: minmax(0, 1fr); }
+    .doc-thumbs { flex-direction: row; max-height: none; overflow-x: auto; overflow-y: hidden; }
+    .doc-thumb { width: 130px; flex: 0 0 130px; }
+  }
   @media (max-width: 760px) {
     header.app-header { padding: 10px 12px; }
     header.app-header .sub { flex-basis: 100%; }
@@ -377,12 +421,28 @@
       <label class="mode-opt on" id="app-mode-text-label"><input type="radio" name="app-mode" id="app-mode-text" value="text" checked>テキスト会話</label>
       <label class="mode-opt" id="app-mode-voice-label"><input type="radio" name="app-mode" id="app-mode-voice" value="voice">音声対話</label>
       <label class="mode-opt" id="app-mode-duel-label"><input type="radio" name="app-mode" id="app-mode-duel" value="duel">AI同士の音声議論</label>
+      <label class="mode-opt" id="app-mode-doc-label"><input type="radio" name="app-mode" id="app-mode-doc" value="doc">資料説明</label>
     </div>
 
+    <div id="theme-block">
     <label for="theme">テーマ</label>
     <input type="text" id="theme" placeholder="例: 人工知能は人間の仕事を奪うか" autocomplete="off">
     <div class="hint" id="theme-hint-voice" hidden>音声対話ではテーマは任意です。入力するとAIへの指示に含まれます。</div>
     <div class="hint" id="theme-hint-duel" hidden>AI同士の音声議論ではテーマの入力が必須です（議論の議題になります）。</div>
+    </div>
+
+    <div id="doc-controls" class="doc-box" hidden>
+      <div class="hint" style="margin-top:0;">PDF（.pdf）または PowerPoint（.pptx）を読み込みます。ファイルはブラウザ内でのみ解析され、サーバーへは送信されません。</div>
+      <div class="doc-pick-row">
+        <button type="button" id="doc-pick">資料ファイルを選択</button>
+        <input type="file" id="doc-file" class="doc-file-input" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" aria-label="資料ファイル（PDF または PPTX）" tabindex="-1">
+      </div>
+      <div class="doc-drop" id="doc-drop" role="button" tabindex="0" aria-label="ファイルをドロップして読み込み">ここにPDF/PPTXファイルをドラッグ&amp;ドロップ</div>
+      <div class="doc-loading" id="doc-loading" role="status" hidden>読み込み中…</div>
+      <div class="error" id="doc-error" role="alert" hidden></div>
+      <div class="doc-info" id="doc-info" hidden>読み込み済みの資料: <strong id="doc-name"></strong>（<span id="doc-kind"></span> / <span id="doc-count"></span>）</div>
+      <div class="hint">上限は 30MB です。旧形式（.ppt）・パスワード付きPDF・画像ファイルには対応していません。</div>
+    </div>
 
     <div id="voice-controls" class="voice-box" hidden>
       <span class="voice-badge" id="voice-badge">音声デモモード（APIもマイクも使いません）</span>
@@ -517,6 +577,19 @@
   </section>
 
   <div class="right-col">
+    <section class="panel" id="doc-viewer" aria-label="資料プレビュー" hidden>
+      <h2>資料プレビュー</h2>
+      <div class="doc-empty" id="doc-empty">資料が読み込まれていません。左の「資料ファイルを選択」またはドラッグ&amp;ドロップでPDF/PPTXを読み込んでください。</div>
+      <div class="doc-grid" id="doc-content" hidden>
+        <div class="doc-thumbs" id="doc-thumbs" aria-label="スライド一覧"></div>
+        <div class="doc-main" id="doc-main" data-slide="" data-kind="">
+          <div class="doc-main-label" id="doc-main-label"></div>
+          <div class="doc-visual" id="doc-visual"><canvas id="doc-canvas" width="1" height="1"></canvas></div>
+          <div class="doc-text-box" id="doc-text-box"><h3>抽出テキスト</h3><div id="doc-text"></div></div>
+        </div>
+      </div>
+    </section>
+
     <section class="panel log-panel" aria-label="会話ログ">
       <h2>会話ログ</h2>
       <div class="view-banner" id="view-banner" hidden></div>
@@ -688,6 +761,29 @@
     duelStop: document.getElementById('duel-stop'),
     duelError: document.getElementById('duel-error'),
     duelStatus: document.getElementById('duel-status'),
+    // 資料説明
+    appModeDoc: document.getElementById('app-mode-doc'),
+    appModeDocLabel: document.getElementById('app-mode-doc-label'),
+    themeBlock: document.getElementById('theme-block'),
+    docControls: document.getElementById('doc-controls'),
+    docPick: document.getElementById('doc-pick'),
+    docFile: document.getElementById('doc-file'),
+    docDrop: document.getElementById('doc-drop'),
+    docLoading: document.getElementById('doc-loading'),
+    docError: document.getElementById('doc-error'),
+    docInfo: document.getElementById('doc-info'),
+    docName: document.getElementById('doc-name'),
+    docKind: document.getElementById('doc-kind'),
+    docCount: document.getElementById('doc-count'),
+    docViewer: document.getElementById('doc-viewer'),
+    docEmpty: document.getElementById('doc-empty'),
+    docContent: document.getElementById('doc-content'),
+    docThumbs: document.getElementById('doc-thumbs'),
+    docMain: document.getElementById('doc-main'),
+    docMainLabel: document.getElementById('doc-main-label'),
+    docVisual: document.getElementById('doc-visual'),
+    docCanvas: document.getElementById('doc-canvas'),
+    docText: document.getElementById('doc-text'),
     demoStatusText: document.getElementById('demo-status-text'),
     demoStatusVoice: document.getElementById('demo-status-voice'),
     demoStatusWarn: document.getElementById('demo-status-warn')
@@ -1135,6 +1231,7 @@
     els.appModeText.disabled = running;
     els.appModeVoice.disabled = running;
     els.appModeDuel.disabled = running;
+    els.appModeDoc.disabled = running;
   }
 
   // ---- 会話モード ----
@@ -2203,7 +2300,7 @@
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendModerator(); }
   });
   els.theme.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); if (app.mode === 'voice') startVoice(); else if (app.mode === 'duel') startDuel(); else startConversation(); }
+    if (e.key === 'Enter') { e.preventDefault(); if (app.mode === 'voice') startVoice(); else if (app.mode === 'duel') startDuel(); else if (app.mode === 'text') startConversation(); }
   });
 
   // ---- 音声対話（GPT-Live）----
@@ -2261,6 +2358,7 @@
   }
 
   function emptyLogText() {
+    if (app.mode === 'doc') return '資料を読み込むと、ここに説明が表示されます。';
     if (app.mode === 'duel') return 'まだ議論がありません。テーマを入力して「議論を開始」を押すと、ここに文字起こしが表示されます。';
     return app.mode === 'voice'
       ? 'まだ会話がありません。「音声対話を開始」を押すと、ここに文字起こしが表示されます。'
@@ -2268,12 +2366,17 @@
   }
 
   function setAppMode(mode) {
-    var next = mode === 'voice' ? 'voice' : (mode === 'duel' ? 'duel' : 'text');
+    var next = mode === 'voice' ? 'voice' : (mode === 'duel' ? 'duel' : (mode === 'doc' ? 'doc' : 'text'));
     if (isBusy()) next = app.mode; // 実行中は切り替えない
     app.mode = next;
     els.appModeText.checked = next === 'text';
     els.appModeVoice.checked = next === 'voice';
     els.appModeDuel.checked = next === 'duel';
+    els.appModeDoc.checked = next === 'doc';
+    els.appModeDocLabel.classList.toggle('on', next === 'doc');
+    els.docControls.hidden = next !== 'doc';
+    els.docViewer.hidden = next !== 'doc';
+    els.themeBlock.hidden = next === 'doc';
     els.appModeTextLabel.classList.toggle('on', next === 'text');
     els.appModeVoiceLabel.classList.toggle('on', next === 'voice');
     els.appModeDuelLabel.classList.toggle('on', next === 'duel');
@@ -3308,6 +3411,7 @@
   els.appModeText.addEventListener('change', function () { setAppMode('text'); });
   els.appModeVoice.addEventListener('change', function () { setAppMode('voice'); });
   els.appModeDuel.addEventListener('change', function () { setAppMode('duel'); });
+  els.appModeDoc.addEventListener('change', function () { setAppMode('doc'); });
   els.voiceStart.addEventListener('click', startVoice);
   els.voiceEnd.addEventListener('click', endVoice);
   els.voiceMute.addEventListener('click', toggleVoiceMute);
@@ -3346,6 +3450,540 @@
     getPhase: function () { return duel.active ? duel.phase : voice.phase; },
     getDuelPhases: function () { return { A: duel.sess.A.phase, B: duel.sess.B.phase }; }
   };
+
+  // ==== 資料説明: 資料の読み込みとスライドプレビュー（Sprint 7）====
+  // 解析はすべてブラウザ内で行う。ライブラリ（pdf.js / JSZip）はリポジトリ同梱ファイルを相対パスで必要になった時点で読み込む。
+  var DOC_MAX_BYTES = 30 * 1024 * 1024; // 30MB
+  var LIB_PDFJS = 'lib/pdfjs/pdf.min.js';
+  var LIB_PDFJS_WORKER = 'lib/pdfjs/pdf.worker.min.js';
+  var LIB_JSZIP = 'lib/jszip/jszip.min.js';
+  var DOC_MSG = {
+    legacy: '旧形式（.ppt）には対応していません。.pptx で保存し直してください',
+    type: 'PDF または PPTX ファイルを選択してください',
+    broken: 'ファイルを読み込めませんでした（破損しているか、対応していない形式です）',
+    size: 'ファイルサイズが大きすぎます（上限 30MB）',
+    password: 'パスワード付きのPDFには対応していません',
+    lib: '解析ライブラリを読み込めませんでした（lib フォルダが index.html と同じ場所にあるか確認してください）',
+    noText: 'このスライドからはテキストを抽出できませんでした'
+  };
+  var NS_A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+  var NS_P = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+  var NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  var DOC_CANCEL = { cancelled: true };
+  var libPromises = {};
+  var docs = {
+    loadId: 0,      // 最新の読み込み要求の番号（古い要求の結果は捨てる）
+    doc: null,      // { kind: 'pdf'|'pptx', fileName, size, slides: [{n,text,title,body,notes}], pdf, thumbs: [canvas] }
+    selected: 0,    // 選択中のスライド番号（1始まり）
+    renderToken: 0, renderTask: null
+  };
+
+  function LibError(msg) { var e = new Error(msg || DOC_MSG.lib); e.isLibError = true; return e; }
+
+  function loadScriptOnce(src) {
+    if (libPromises[src]) return libPromises[src];
+    libPromises[src] = new Promise(function (resolve, reject) {
+      var sc = document.createElement('script');
+      sc.src = src; // 相対パス（サブパス配置・file:// でも解決される）
+      sc.async = true;
+      sc.onload = function () { resolve(); };
+      sc.onerror = function () { delete libPromises[src]; reject(LibError()); };
+      document.head.appendChild(sc);
+    });
+    return libPromises[src];
+  }
+
+  var pdfjsReady = null;
+  function ensurePdfjs() {
+    if (pdfjsReady) return pdfjsReady;
+    pdfjsReady = loadScriptOnce(LIB_PDFJS).then(function () {
+      var lib = window.pdfjsLib;
+      if (!lib) throw LibError();
+      lib.GlobalWorkerOptions.workerSrc = new URL(LIB_PDFJS_WORKER, document.baseURI).href;
+      // file:// ではワーカー（別スレッド）を起動できないブラウザが多いため、ワーカー本体を通常のスクリプトとして読み込み、
+      // 画面上のスレッドで処理するフォールバックを使う（pdf.js は window.pdfjsWorker があればそれを使う）
+      if (location.protocol === 'file:') return loadScriptOnce(LIB_PDFJS_WORKER).then(function () { return lib; });
+      return lib;
+    }).catch(function (e) { pdfjsReady = null; throw e; });
+    return pdfjsReady;
+  }
+
+  function ensureJsZip() {
+    return loadScriptOnce(LIB_JSZIP).then(function () {
+      if (!window.JSZip) throw LibError();
+      return window.JSZip;
+    });
+  }
+
+  function absUrl(rel) { return new URL(rel, document.baseURI).href; }
+
+  // ---- 画面の表示制御 ----
+  function showDocError(msg) { els.docError.textContent = msg; els.docError.hidden = false; }
+  function clearDocError() { els.docError.textContent = ''; els.docError.hidden = true; }
+  function setDocLoading(on, text) {
+    els.docLoading.hidden = !on;
+    if (on) els.docLoading.textContent = text || '読み込み中…';
+  }
+
+  function resetDoc() {
+    docs.renderToken += 1;
+    if (docs.renderTask) { try { docs.renderTask.cancel(); } catch (e) { /* 無視 */ } docs.renderTask = null; }
+    var d = docs.doc;
+    docs.doc = null;
+    docs.selected = 0;
+    if (d && d.pdf) { try { d.pdf.destroy(); } catch (e) { /* 無視 */ } }
+    els.docThumbs.innerHTML = '';
+    els.docText.innerHTML = '';
+    els.docMainLabel.textContent = '';
+    els.docMain.setAttribute('data-slide', '');
+    els.docMain.setAttribute('data-kind', '');
+    els.docMain.setAttribute('data-rendered', '');
+    var c = document.createElement('canvas');
+    c.id = 'doc-canvas'; c.width = 1; c.height = 1;
+    els.docVisual.innerHTML = '';
+    els.docVisual.appendChild(c);
+    els.docCanvas = c;
+    els.docContent.hidden = true;
+    els.docEmpty.hidden = false;
+    els.docInfo.hidden = true;
+  }
+
+  function kindLabel(kind) { return kind === 'pdf' ? 'PDF' : 'PowerPoint'; }
+
+  function showDoc(doc) {
+    docs.doc = doc;
+    els.docName.textContent = doc.fileName;
+    els.docKind.textContent = kindLabel(doc.kind);
+    els.docCount.textContent = '全' + doc.slides.length + '枚';
+    els.docInfo.hidden = false;
+    els.docEmpty.hidden = true;
+    els.docContent.hidden = false;
+    els.docMain.setAttribute('data-kind', doc.kind);
+    els.docVisual.hidden = doc.kind !== 'pdf';
+    els.docThumbs.innerHTML = '';
+    doc.slides.forEach(function (sl) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'doc-thumb';
+      b.setAttribute('data-slide', String(sl.n));
+      b.setAttribute('aria-label', 'スライド ' + sl.n);
+      var num = document.createElement('span');
+      num.className = 'doc-thumb-num';
+      num.textContent = String(sl.n);
+      b.appendChild(num);
+      if (doc.kind === 'pdf') {
+        var cv = doc.thumbs[sl.n - 1];
+        b.appendChild(cv || document.createElement('canvas'));
+      } else {
+        var t = document.createElement('span');
+        t.className = 'doc-thumb-text';
+        if (sl.title) { var tt = document.createElement('span'); tt.className = 't'; tt.textContent = sl.title; t.appendChild(tt); }
+        if (sl.body) { var bb = document.createElement('span'); bb.className = 'b'; bb.textContent = sl.body; t.appendChild(bb); }
+        if (!sl.title && !sl.body) { var nn = document.createElement('span'); nn.className = 'b'; nn.textContent = '（テキストなし）'; t.appendChild(nn); }
+        b.appendChild(t);
+      }
+      b.addEventListener('click', function () { selectSlide(sl.n); });
+      els.docThumbs.appendChild(b);
+    });
+    selectSlide(1);
+  }
+
+  function addTextSection(parent, heading, text) {
+    var h = document.createElement('h4');
+    h.textContent = heading;
+    var d = document.createElement('div');
+    d.className = 'doc-text-body';
+    d.textContent = text;
+    parent.appendChild(h);
+    parent.appendChild(d);
+  }
+
+  function renderDocText(doc, sl) {
+    var box = els.docText;
+    box.innerHTML = '';
+    if (doc.kind === 'pdf') {
+      var d = document.createElement('div');
+      d.className = 'doc-text-body' + (sl.text ? '' : ' none');
+      d.textContent = sl.text || DOC_MSG.noText;
+      box.appendChild(d);
+      return;
+    }
+    if (!sl.title && !sl.body && !sl.notes) {
+      var n = document.createElement('div');
+      n.className = 'doc-text-body none';
+      n.textContent = DOC_MSG.noText;
+      box.appendChild(n);
+      return;
+    }
+    if (sl.title) addTextSection(box, 'タイトル', sl.title);
+    if (sl.body) addTextSection(box, '本文', sl.body);
+    if (sl.notes) addTextSection(box, 'ノート', sl.notes);
+  }
+
+  function selectSlide(n) {
+    var doc = docs.doc;
+    if (!doc || n < 1 || n > doc.slides.length) return;
+    docs.selected = n;
+    var sl = doc.slides[n - 1];
+    var thumbs = els.docThumbs.querySelectorAll('.doc-thumb');
+    for (var i = 0; i < thumbs.length; i++) {
+      var on = Number(thumbs[i].getAttribute('data-slide')) === n;
+      thumbs[i].classList.toggle('selected', on);
+      if (on) thumbs[i].setAttribute('aria-current', 'true'); else thumbs[i].removeAttribute('aria-current');
+    }
+    els.docMain.setAttribute('data-slide', String(n));
+    els.docMainLabel.textContent = 'スライド ' + n + ' / ' + doc.slides.length;
+    renderDocText(doc, sl);
+    if (doc.kind === 'pdf') renderPdfMain(doc, n);
+  }
+
+  // 大きい表示: まずサムネイルを拡大した仮画像を即時に出し、高解像度の描画が終わったら差し替える
+  function renderPdfMain(doc, n) {
+    var token = ++docs.renderToken;
+    if (docs.renderTask) { try { docs.renderTask.cancel(); } catch (e) { /* 無視 */ } docs.renderTask = null; }
+    els.docMain.setAttribute('data-rendered', '');
+    var th = doc.thumbs[n - 1];
+    var ph = document.createElement('canvas');
+    ph.id = 'doc-canvas';
+    ph.width = th ? th.width : 1; ph.height = th ? th.height : 1;
+    ph.setAttribute('data-slide', String(n));
+    if (th) { try { ph.getContext('2d').drawImage(th, 0, 0); } catch (e) { /* 無視 */ } }
+    els.docVisual.innerHTML = '';
+    els.docVisual.appendChild(ph);
+    els.docCanvas = ph;
+    doc.pdf.getPage(n).then(function (page) {
+      if (token !== docs.renderToken) return null;
+      var base = page.getViewport({ scale: 1 });
+      var cssW = Math.max(300, Math.min((els.docVisual.clientWidth || 800) - 14, 1000));
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var scale = (cssW * dpr) / base.width;
+      scale = Math.min(scale, 4096 / base.height);
+      var vp = page.getViewport({ scale: scale });
+      var cv = document.createElement('canvas');
+      cv.id = 'doc-canvas';
+      cv.width = Math.max(1, Math.floor(vp.width));
+      cv.height = Math.max(1, Math.floor(vp.height));
+      cv.setAttribute('data-slide', String(n));
+      var task = page.render({ canvasContext: cv.getContext('2d'), viewport: vp, background: '#ffffff' });
+      docs.renderTask = task;
+      return task.promise.then(function () {
+        if (token !== docs.renderToken) return;
+        docs.renderTask = null;
+        els.docVisual.innerHTML = '';
+        els.docVisual.appendChild(cv);
+        els.docCanvas = cv;
+        els.docMain.setAttribute('data-rendered', String(n));
+      });
+    }).catch(function () { /* 中断（RenderingCancelledException）や描画失敗は仮画像のまま */ });
+  }
+
+  // ---- PDF ----
+  function pdfTextOf(tc) {
+    var out = '';
+    var items = tc.items || [];
+    for (var i = 0; i < items.length; i++) {
+      if (typeof items[i].str !== 'string') continue;
+      out += items[i].str;
+      if (items[i].hasEOL) out += '\n';
+    }
+    return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function loadPdf(buf, fileName, loadId) {
+    return ensurePdfjs().then(function (lib) {
+      var task = lib.getDocument({
+        data: new Uint8Array(buf),
+        isEvalSupported: false,
+        cMapUrl: absUrl('lib/pdfjs/cmaps/'), cMapPacked: true,
+        standardFontDataUrl: absUrl('lib/pdfjs/standard_fonts/')
+      });
+      return task.promise.then(function (pdf) {
+        var n = pdf.numPages;
+        var slides = [], thumbs = [], failed = 0;
+        function destroy() { try { pdf.destroy(); } catch (e) { /* 無視 */ } }
+        function step(i) {
+          if (docs.loadId !== loadId) { destroy(); throw DOC_CANCEL; }
+          if (i > n) {
+            if (n < 1 || failed === n) { destroy(); throw new Error('no-pages'); }
+            return { kind: 'pdf', fileName: fileName, size: buf.byteLength, slides: slides, pdf: pdf, thumbs: thumbs };
+          }
+          setDocLoading(true, '読み込み中…（ページ ' + i + ' / ' + n + ' を解析）');
+          return pdf.getPage(i).then(function (page) {
+            var vp1 = page.getViewport({ scale: 1 });
+            var s = 240 / vp1.width;
+            var vp = page.getViewport({ scale: s });
+            var cv = document.createElement('canvas');
+            cv.width = Math.max(1, Math.floor(vp.width));
+            cv.height = Math.max(1, Math.floor(vp.height));
+            return page.getTextContent().then(function (tc) {
+              return pdfTextOf(tc);
+            }, function () { return ''; }).then(function (text) {
+              return page.render({ canvasContext: cv.getContext('2d'), viewport: vp, background: '#ffffff' }).promise.then(function () {
+                return { text: text, cv: cv };
+              });
+            });
+          }).then(function (r) {
+            slides.push({ n: i, text: r.text, title: '', body: r.text, notes: '' });
+            thumbs.push(r.cv);
+            return step(i + 1);
+          }, function (err) {
+            if (err === DOC_CANCEL) throw err;
+            failed += 1;
+            slides.push({ n: i, text: '', title: '', body: '', notes: '' });
+            thumbs.push(document.createElement('canvas'));
+            return step(i + 1);
+          });
+        }
+        return Promise.resolve().then(function () { return step(1); });
+      }, function (err) {
+        try { task.destroy(); } catch (e) { /* 無視 */ }
+        if (err && err.name === 'PasswordException') { var pe = new Error(DOC_MSG.password); pe.isPassword = true; throw pe; }
+        throw err;
+      });
+    });
+  }
+
+  // ---- PPTX ----
+  function xmlOf(text) {
+    var d = new DOMParser().parseFromString(text, 'application/xml');
+    if (d.getElementsByTagName('parsererror').length) throw new Error('xml');
+    return d;
+  }
+
+  function pathJoin(baseDir, target) {
+    if (target.charAt(0) === '/') return target.replace(/^\/+/, '');
+    var parts = (baseDir ? baseDir.split('/') : []).concat(target.split('/'));
+    var out = [];
+    parts.forEach(function (p) {
+      if (p === '..') out.pop(); else if (p !== '.' && p !== '') out.push(p);
+    });
+    return out.join('/');
+  }
+
+  function dirOf(path) { var i = path.lastIndexOf('/'); return i < 0 ? '' : path.slice(0, i); }
+
+  function paraText(p) {
+    var s = '';
+    for (var c = p.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType !== 1 || c.namespaceURI !== NS_A) continue;
+      if (c.localName === 'r' || c.localName === 'fld') {
+        var ts = c.getElementsByTagNameNS(NS_A, 't');
+        for (var i = 0; i < ts.length; i++) s += ts[i].textContent;
+      } else if (c.localName === 'br') {
+        s += '\n';
+      }
+    }
+    return s;
+  }
+
+  function shapeLines(el) {
+    var ps = el.getElementsByTagNameNS(NS_A, 'p');
+    var lines = [];
+    for (var i = 0; i < ps.length; i++) {
+      var t = paraText(ps[i]).trim();
+      if (t) lines.push(t);
+    }
+    return lines;
+  }
+
+  function inFallback(el) {
+    for (var a = el.parentNode; a && a.nodeType === 1; a = a.parentNode) {
+      if (a.localName === 'Fallback') return true;
+    }
+    return false;
+  }
+
+  // スライド/ノートのXMLから、シェイプ（p:sp と表などの p:graphicFrame）ごとの { type, lines } を文書順に取り出す
+  function collectShapes(xml) {
+    var all = xml.getElementsByTagNameNS(NS_P, '*');
+    var shapes = [];
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.localName !== 'sp' && el.localName !== 'graphicFrame') continue;
+      if (inFallback(el)) continue;
+      var type = null, hasPh = false;
+      var phs = el.getElementsByTagNameNS(NS_P, 'ph');
+      if (phs.length) { hasPh = true; type = phs[0].getAttribute('type') || 'body'; }
+      shapes.push({ hasPh: hasPh, type: type, lines: shapeLines(el) });
+    }
+    return shapes;
+  }
+
+  var SKIP_PH = { sldNum: 1, dt: 1, ftr: 1, hdr: 1, sldImg: 1 };
+
+  function extractSlide(xml) {
+    var title = '', bodyLines = [];
+    collectShapes(xml).forEach(function (sh) {
+      if (sh.type && SKIP_PH[sh.type]) return;
+      if (!sh.lines.length) return;
+      if (!title && (sh.type === 'title' || sh.type === 'ctrTitle')) { title = sh.lines.join('\n'); return; }
+      bodyLines = bodyLines.concat(sh.lines);
+    });
+    return { title: title, body: bodyLines.join('\n') };
+  }
+
+  function extractNotes(xml) {
+    var lines = [];
+    collectShapes(xml).forEach(function (sh) {
+      if (sh.type && SKIP_PH[sh.type]) return;
+      lines = lines.concat(sh.lines);
+    });
+    return lines.join('\n');
+  }
+
+  function parseRels(zip, relsPath) {
+    var f = zip.file(relsPath);
+    if (!f) return Promise.resolve({});
+    return f.async('string').then(function (txt) {
+      var d = xmlOf(txt);
+      var map = {};
+      var rs = d.getElementsByTagName('Relationship');
+      for (var i = 0; i < rs.length; i++) {
+        map[rs[i].getAttribute('Id')] = { type: rs[i].getAttribute('Type') || '', target: rs[i].getAttribute('Target') || '' };
+      }
+      return map;
+    });
+  }
+
+  function loadPptx(buf, fileName, loadId) {
+    return ensureJsZip().then(function (JSZip) {
+      return JSZip.loadAsync(buf);
+    }).then(function (zip) {
+      function alive() { if (docs.loadId !== loadId) throw DOC_CANCEL; }
+      // 展開後サイズが極端に大きい部品は読まない（圧縮爆弾対策）
+      function readPart(path) {
+        var f = zip.file(path);
+        if (!f) return Promise.resolve(null);
+        var us = f._data && typeof f._data.uncompressedSize === 'number' ? f._data.uncompressedSize : 0;
+        if (us > 50 * 1024 * 1024) return Promise.reject(new Error('too-large'));
+        return f.async('string');
+      }
+      return readPart('ppt/presentation.xml').then(function (presTxt) {
+        if (presTxt === null) throw new Error('no-presentation');
+        var pres = xmlOf(presTxt);
+        return parseRels(zip, 'ppt/_rels/presentation.xml.rels').then(function (prels) {
+          var paths = [];
+          var ids = pres.getElementsByTagNameNS(NS_P, 'sldId');
+          for (var i = 0; i < ids.length; i++) {
+            var rid = ids[i].getAttributeNS(NS_R, 'id');
+            var rel = prels[rid];
+            if (rel && /\/slide$/.test(rel.type)) paths.push(pathJoin('ppt', rel.target));
+          }
+          if (!paths.length) {
+            Object.keys(zip.files).forEach(function (name) {
+              if (/^ppt\/slides\/slide\d+\.xml$/.test(name)) paths.push(name);
+            });
+            paths.sort(function (a, b) { return parseInt(a.replace(/\D+/g, ''), 10) - parseInt(b.replace(/\D+/g, ''), 10); });
+          }
+          if (!paths.length) throw new Error('no-slides');
+          var slides = [];
+          function step(idx) {
+            alive();
+            if (idx >= paths.length) return { kind: 'pptx', fileName: fileName, size: buf.byteLength, slides: slides, pdf: null, thumbs: [] };
+            setDocLoading(true, '読み込み中…（スライド ' + (idx + 1) + ' / ' + paths.length + ' を解析）');
+            var sp = paths[idx];
+            return readPart(sp).then(function (txt) {
+              if (txt === null) throw new Error('missing-slide');
+              var ex = extractSlide(xmlOf(txt));
+              return parseRels(zip, dirOf(sp) + '/_rels/' + sp.slice(sp.lastIndexOf('/') + 1) + '.rels').then(function (srels) {
+                var notesPath = null;
+                Object.keys(srels).forEach(function (k) {
+                  if (/\/notesSlide$/.test(srels[k].type)) notesPath = pathJoin(dirOf(sp), srels[k].target);
+                });
+                if (!notesPath) return '';
+                return readPart(notesPath).then(function (nt) { return nt === null ? '' : extractNotes(xmlOf(nt)); });
+              }).then(function (notes) {
+                slides.push({ n: idx + 1, title: ex.title, body: ex.body, notes: notes, text: [ex.title, ex.body].filter(Boolean).join('\n') });
+                return step(idx + 1);
+              });
+            });
+          }
+          return step(0);
+        });
+      });
+    });
+  }
+
+  // ---- ファイルの受け取り ----
+  function extOf(name) {
+    var m = /\.([^.\\/]+)$/.exec(name || '');
+    return m ? m[1].toLowerCase() : '';
+  }
+
+  function handleDocFile(file) {
+    var loadId = ++docs.loadId;
+    clearDocError();
+    setDocLoading(false);
+    resetDoc(); // 読み込みを試みた時点で、前の資料の表示は完全に消す（失敗時も残さない）
+    if (!file) return;
+    if (file.size > DOC_MAX_BYTES) { showDocError(DOC_MSG.size); return; }
+    var ext = extOf(file.name);
+    if (ext === 'ppt') { showDocError(DOC_MSG.legacy); return; }
+    if (ext !== 'pdf' && ext !== 'pptx') { showDocError(DOC_MSG.type); return; }
+    setDocLoading(true, '読み込み中…');
+    var p = file.arrayBuffer().then(function (buf) {
+      if (docs.loadId !== loadId) throw DOC_CANCEL;
+      return ext === 'pdf' ? loadPdf(buf, file.name, loadId) : loadPptx(buf, file.name, loadId);
+    });
+    p.then(function (doc) {
+      if (docs.loadId !== loadId) {
+        if (doc && doc.pdf) { try { doc.pdf.destroy(); } catch (e) { /* 無視 */ } }
+        return;
+      }
+      setDocLoading(false);
+      showDoc(doc);
+    }).catch(function (err) {
+      if (err === DOC_CANCEL || docs.loadId !== loadId) return;
+      setDocLoading(false);
+      resetDoc();
+      if (err && err.isLibError) showDocError(DOC_MSG.lib);
+      else if (err && err.isPassword) showDocError(DOC_MSG.password);
+      else showDocError(DOC_MSG.broken);
+      if (window.console && console.warn) console.warn('資料の読み込みに失敗しました:', err && err.message ? err.message : err);
+    });
+  }
+
+  function pickDroppedFile(dt) {
+    if (!dt) return null;
+    if (dt.files && dt.files.length) return dt.files[0];
+    if (dt.items) {
+      for (var i = 0; i < dt.items.length; i++) {
+        if (dt.items[i].kind === 'file') { var f = dt.items[i].getAsFile(); if (f) return f; }
+      }
+    }
+    return null;
+  }
+
+  els.docPick.addEventListener('click', function () { els.docFile.click(); });
+  els.docFile.addEventListener('change', function () {
+    var f = els.docFile.files && els.docFile.files[0];
+    if (f) handleDocFile(f);
+    try { els.docFile.value = ''; } catch (e) { /* 無視 */ }
+  });
+  els.docDrop.addEventListener('click', function () { els.docFile.click(); });
+  els.docDrop.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); els.docFile.click(); }
+  });
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    els.docDrop.addEventListener(ev, function (e) {
+      e.preventDefault();
+      if (e.dataTransfer) { try { e.dataTransfer.dropEffect = 'copy'; } catch (x) { /* 無視 */ } }
+      els.docDrop.classList.add('over');
+    });
+  });
+  els.docDrop.addEventListener('dragleave', function () { els.docDrop.classList.remove('over'); });
+  els.docDrop.addEventListener('drop', function (e) {
+    e.preventDefault();
+    els.docDrop.classList.remove('over');
+    var f = pickDroppedFile(e.dataTransfer);
+    if (f) handleDocFile(f);
+  });
+  // 資料説明モード中、ドロップ領域以外にファイルを落としてもブラウザがファイルを開いてしまわないようにする
+  ['dragover', 'drop'].forEach(function (ev) {
+    window.addEventListener(ev, function (e) {
+      if (app.mode === 'doc' && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) e.preventDefault();
+    });
+  });
 
   renderPresets();
   els.summaryToggle.checked = convSettings.summary;
