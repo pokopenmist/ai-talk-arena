@@ -1,6 +1,6 @@
 ---
 sprint: 8
-status: in_progress
+status: pass
 attempt: 1
 max_attempts: 3
 ---
@@ -53,3 +53,26 @@ max_attempts: 3
   - 説明の生成履歴は直近20件・各160文字に切り詰めてAPIへ渡す。資料概要は1スライド100文字まで（61枚以上は40文字）。
   - ページ画像は説明のたびに JPEG 化し資料ごとにメモリへキャッシュする（巨大PDFを多数説明するとメモリを使う）。
 - アプリの起動方法: ビルド不要。`D:\dev\conversation_api\index.html` をブラウザで直接開く（`file://`）、または `D:\dev\conversation_api` で `python -m http.server 8000` を実行して `http://localhost:8000/` を開く。「利用モード」で「資料説明」を選び、`tests/fixtures/sample.pdf` 等を読み込んで「説明を開始」。デモモードは APIキー未設定の既定状態、実API確認は「設定」でキーを保存しデモモードをOFF。
+
+### 評価結果 (Attempt 1) — 2026-12-10
+- 総合判定: PASS
+- 検証方法: python -m http.server で配信し Playwright MCP で操作。自動進行は page.clock、実APIは page.route でモック（Anthropic / OpenAI互換）。
+- 基準1（説明役・ボタン群・自動進行・ジャンプ・ページ画像チェック、未読み込みで開始無効）: PASS
+- 基準2（デモで決定的な説明、スライドラベル）: PASS
+- 基準3（準備中表示・外部リクエストなし）: PASS
+- 基準4（自動進行ONで3件・完了表示）: PASS
+- 基準5（自動進行OFF）: PASS
+- 基準6（ハイライト追従）: PASS
+- 基準7（前へ/次へ/ジャンプ、範囲外拒否）: PASS — 範囲外は押下時にエラー表示で拒否する方式
+- 基準8（一時停止/再開）: PASS
+- 基準9（説明を終了、進行中の入力無効化）: PASS
+- 基準10（Anthropic リクエスト内容）: PASS
+- 基準11（image ブロック ON=1 / OFF・PPTX=0）: PASS
+- 基準12（OpenAI互換 image_url、PPTX ノート）: PASS
+- 基準13（2枚目以降に過去の説明と繰り返し回避指示）: PASS
+- 基準14（401/429/5xx/接続不可、再試行、キー無し明示OFF）: PASS
+- 基準15（生成中の次へ/ジャンプで中断、遅延応答は破棄）: PASS
+- 基準16（no-text.pdf のデモ・画像ON/OFF）: PASS
+- 回帰: Sprint 1〜7 主要挙動、file://、375px 問題なし。pageerror 0件。
+- FAILの詳細: なし
+- 改善提案（合否に影響なし）: ジャンプボタンを入力値に応じて無効化すると分かりやすい。キー無しエラー時に前回のデモ説明ログが残る。
