@@ -340,6 +340,14 @@
     padding: 0 8px; border-radius: 999px; background: #e7f5ff; color: #1864ab; border: 1px solid #a5d8ff; font-size: 0.78rem;
   }
   .bubble.explain[data-empty="1"] { border-style: dashed; background: #f8f9fc; }
+  /* 質疑応答: 質問（ユーザー）と回答（説明役）は説明と見た目で区別する */
+  .bubble.question { --c: #0c8599; background: #f3fafb; border-style: dashed; margin-left: auto; max-width: 92%; }
+  .bubble.answer { max-width: 96%; background: #fffbe6; border-left-width: 8px; }
+  .bubble .qa-label {
+    padding: 0 8px; border-radius: 999px; background: #fff3bf; color: #8a5a00; border: 1px solid #ffd43b; font-size: 0.78rem;
+  }
+  .bubble.question .qa-label { background: #e3fafc; color: #0b7285; border-color: #99e9f2; }
+  #explain-jump[aria-invalid="true"] { border-color: var(--danger); }
   @media (max-width: 760px) {
     .doc-grid { grid-template-columns: minmax(0, 1fr); }
     .doc-thumbs { flex-direction: row; max-height: none; overflow-x: auto; overflow-y: hidden; }
@@ -495,6 +503,21 @@
           <button type="button" id="explain-retry" class="secondary" hidden>再試行</button>
         </div>
         <div class="status" id="explain-status" role="status"></div>
+      </div>
+
+      <div class="explain-box" id="qa-box" hidden>
+        <h3>質問</h3>
+        <label for="qa-question">説明について質問する</label>
+        <input type="text" id="qa-question" placeholder="例: このスライドの要点をもう少し詳しく教えてください" autocomplete="off">
+        <div class="hint">説明の進行中・一時停止中・説明の終了後のいつでも質問できます。質問は、送信した時点の現在スライドと資料全体の概要をもとに説明役が回答します。</div>
+        <div class="check-row">
+          <input type="checkbox" id="qa-auto-resume" checked>
+          <label for="qa-auto-resume" style="margin:0;">回答後に説明を自動で再開</label>
+        </div>
+        <div class="buttons">
+          <button type="button" id="qa-ask" disabled>質問する</button>
+          <button type="button" id="qa-continue" class="secondary" hidden>説明を続ける</button>
+        </div>
       </div>
     </div>
 
@@ -852,6 +875,11 @@
     explainError: document.getElementById('explain-error'),
     explainRetry: document.getElementById('explain-retry'),
     explainStatus: document.getElementById('explain-status'),
+    qaBox: document.getElementById('qa-box'),
+    qaQuestion: document.getElementById('qa-question'),
+    qaAutoResume: document.getElementById('qa-auto-resume'),
+    qaAsk: document.getElementById('qa-ask'),
+    qaContinue: document.getElementById('qa-continue'),
     demoStatusText: document.getElementById('demo-status-text'),
     demoStatusVoice: document.getElementById('demo-status-voice'),
     demoStatusWarn: document.getElementById('demo-status-warn')
@@ -911,10 +939,13 @@
   //  - session.completed[n]: スライド n の説明が完了している（ログに追加済み）か。再開位置の判定に使う
   var explain = {
     phase: 'idle', paused: false, stalled: null, current: 0,
-    gen: null, waitTimer: null, session: null
+    gen: null, waitTimer: null, session: null,
+    qa: null,            // 回答待ち・回答生成中の質問 { slide, text, status: 'waiting'|'generating', cfg, entry }
+    qaFailed: null,      // 回答の生成に失敗した質問（「再試行」で同じ質問への回答をやり直す）
+    awaitContinue: false // 回答後の自動再開がOFFのため、「説明を続ける」待ちか
   };
-  // 回答生成中（質疑応答）かどうか。回答生成中は進行操作・説明役の変更・ファイルの読み込みをロックする
-  function isAnswering() { return !!(explain.gen && explain.gen.kind === 'answer'); }
+  // 回答の生成待ち・生成中（質疑応答）かどうか。この間は進行操作・説明役の変更・ファイルの読み込みをロックする
+  function isAnswering() { return !!(explain.qa || (explain.gen && explain.gen.kind === 'answer')); }
   // 説明の進行によって他の操作（モード切替・参加者編集・設定変更・履歴操作など）をロックすべきか
   function explainLocked() { return explain.phase === 'running' || isAnswering(); }
 
@@ -4106,6 +4137,7 @@
     els.explainError.textContent = '';
     els.explainError.hidden = true;
     els.explainRetry.hidden = true;
+    explain.qaFailed = null; // 表示中のエラー（と再試行の対象）を消す
     els.explainJump.removeAttribute('aria-invalid');
   }
   function setExplainStatus(msg) { els.explainStatus.textContent = msg; }
@@ -4144,8 +4176,15 @@
 
   // これまでの説明（直近のもの）の要約。2枚目以降の説明で内容の繰り返しを避けるために渡す
   function explainHistoryText(s) {
-    return s.history.slice(-20).map(function (h) {
+    return s.history.filter(function (h) { return h.kind === 'explain'; }).slice(-20).map(function (h) {
       return 'スライド ' + h.slide + ' の説明: ' + clip(h.text, 160);
+    }).join('\n');
+  }
+
+  // これまでの質問と回答のやり取り（直近のもの）。skipEntry は今回の質問（二重に含めないため）
+  function qaHistoryText(s, skipEntry) {
+    return s.history.filter(function (h) { return (h.kind === 'question' || h.kind === 'answer') && h !== skipEntry; }).slice(-12).map(function (h) {
+      return h.kind === 'question' ? 'スライド ' + h.slide + ' で質問: ' + clip(h.text, 300) : '回答: ' + clip(h.text, 300);
     }).join('\n');
   }
 
@@ -4192,12 +4231,15 @@
       '- 日本語で、現在のスライドの内容を3〜6文程度で説明する。\n' +
       '- スライドに書かれている内容（と添付されたページ画像）に基づいて説明し、書かれていない事実を創作しない。\n' +
       '- 自分（' + sp.name + '）の説明だけを出力し、名前の接頭辞やカギ括弧は付けない。\n' +
-      '- 「これまでの説明」と同じ内容の繰り返しを避け、前のスライドとのつながりに触れながら話を前に進める。';
+      '- 「これまでの説明」と同じ内容の繰り返しを避け、前のスライドとのつながりに触れながら話を前に進める。\n' +
+      '- 「これまでの質疑」がある場合は、その内容も踏まえて説明する。';
     var hist = explainHistoryText(s);
+    var qh = qaHistoryText(s, null);
     var has = slideHasText(doc, sl);
     var text = '資料ファイル名: ' + s.fileName + '\n全スライド数: ' + total + '\n\n' +
       '【資料全体の概要（各スライドの抽出テキストの先頭部分）】\n' + buildOverview(doc) + '\n\n' +
       (hist ? '【これまでの説明】\n' + hist + '\n\n' : '') +
+      (qh ? '【これまでの質疑】\n' + qh + '\n\n' : '') +
       '【現在のスライド】' + label + '\n' +
       '【抽出テキスト】\n' + (has ? slideTextBlock(doc, sl) : EXPLAIN_MSG.noTextDemo + '（添付のページ画像を根拠に説明してください）') + '\n\n' +
       (img ? '現在のスライドのページ画像を添付しています。\n' : '') +
@@ -4211,7 +4253,74 @@
     return { system: system, messages: [{ role: 'user', content: content }] };
   }
 
+  function demoAnswer(sp, doc, n, total, question) {
+    var sl = doc.slides[n - 1];
+    return '[デモ] ' + sp.name + '（' + slideLabel(n, total) + ' についての回答）: ご質問「' + question + '」について、' +
+      slideLabel(n, total) + ' の内容「' + slideBrief(doc, sl, 80) + '」を踏まえてお答えします。これは決定的なダミー回答です。';
+  }
+
+  function buildAnswerPrompt(s, doc, n, question, img, entry) {
+    var sp = s.speaker, total = s.total, sl = doc.slides[n - 1];
+    var label = slideLabel(n, total);
+    var system = 'あなたは「' + sp.name + '」という名前のAIキャラクターとして、資料（スライド）を説明している最中に聞き手から出た質問に答える説明役を務めます。\n' +
+      '【あなたの性格・立場】\n' + (sp.persona.trim() || '（指定なし）') + '\n\n' +
+      '【ルール】\n' +
+      '- 日本語で、質問に直接答える（2〜6文程度）。\n' +
+      '- 回答は、質問を受けた時点の現在のスライド・資料全体の概要・（添付があれば）ページ画像に基づく。資料に書かれていないことは創作せず、書かれていない場合はその旨を伝える。\n' +
+      '- 自分（' + sp.name + '）の回答だけを出力し、名前の接頭辞やカギ括弧は付けない。\n' +
+      '- 「これまでの質疑」と矛盾しないようにする。';
+    var hist = explainHistoryText(s);
+    var qh = qaHistoryText(s, entry);
+    var has = slideHasText(doc, sl);
+    var text = '資料ファイル名: ' + s.fileName + '\n全スライド数: ' + total + '\n\n' +
+      '【資料全体の概要（各スライドの抽出テキストの先頭部分）】\n' + buildOverview(doc) + '\n\n' +
+      (hist ? '【これまでの説明】\n' + hist + '\n\n' : '') +
+      (qh ? '【これまでの質疑】\n' + qh + '\n\n' : '') +
+      '【質問を受けた時点の現在のスライド】' + label + '\n' +
+      '【抽出テキスト】\n' + (has ? slideTextBlock(doc, sl) : EXPLAIN_MSG.noTextDemo) + '\n\n' +
+      (img ? '現在のスライドのページ画像を添付しています。\n' : '') +
+      '【質問】\n' + question + '\n\n上記の質問に、' + label + ' と資料全体の概要を踏まえて答えてください。';
+    var content = text;
+    if (img) {
+      content = s.cfg.provider === 'anthropic'
+        ? [{ type: 'image', source: { type: 'base64', media_type: img.mime, data: img.data } }, { type: 'text', text: text }]
+        : [{ type: 'text', text: text }, { type: 'image_url', image_url: { url: 'data:' + img.mime + ';base64,' + img.data } }];
+    }
+    return { system: system, messages: [{ role: 'user', content: content }] };
+  }
+
   // ---- 吹き出し ----
+  function addQaBubble(kind, sp, n, total, text) {
+    var b = document.createElement('div');
+    b.className = 'bubble ' + kind;
+    b.setAttribute('data-kind', kind);
+    b.setAttribute('data-slide', String(n));
+    var name = kind === 'question' ? 'あなた（質問）' : sp.name;
+    if (kind === 'answer') { b.style.setProperty('--c', sp.color); b.setAttribute('data-speaker', sp.name); }
+    var meta = document.createElement('div');
+    meta.className = 'meta';
+    var nm = document.createElement('span');
+    nm.className = 'name';
+    nm.textContent = name;
+    var tag = document.createElement('span');
+    tag.className = 'qa-label';
+    tag.textContent = kind === 'question' ? '質問' : '回答';
+    var lb = document.createElement('span');
+    lb.className = 'slide-label';
+    lb.textContent = slideLabel(n, total);
+    meta.appendChild(nm);
+    meta.appendChild(tag);
+    meta.appendChild(lb);
+    var body = document.createElement('div');
+    body.className = 'body';
+    body.textContent = text;
+    b.appendChild(meta);
+    b.appendChild(body);
+    els.log.appendChild(b);
+    scrollLogToBottom();
+    return b;
+  }
+
   function addExplainBubble(sp, n, total, text, isEmptyRow) {
     var b = document.createElement('div');
     b.className = 'bubble explain';
@@ -4275,7 +4384,7 @@
     var nav = canNavigate();
     var total = explainTotal();
     els.explainStart.disabled = !doc || locked;
-    els.explainPause.disabled = !running || !!explain.stalled || answering;
+    els.explainPause.disabled = !running || !!explain.stalled || answering || !!explain.qaFailed || explain.awaitContinue;
     els.explainPause.textContent = explain.paused ? '再開' : '一時停止';
     els.explainPause.setAttribute('aria-pressed', explain.paused ? 'true' : 'false');
     els.explainPrev.disabled = !nav || explain.current <= 1;
@@ -4283,7 +4392,7 @@
     els.explainEnd.disabled = !(running || answering);
     els.explainJump.disabled = !nav;
     els.explainJump.max = total ? String(total) : '';
-    els.explainJumpBtn.disabled = !nav;
+    updateJumpBtn();
     els.explainSpeaker.disabled = locked;
     els.explainImage.disabled = !doc || doc.kind !== 'pdf';
     // 説明の進行中は、ファイルの読み込みを無効化する
@@ -4292,12 +4401,32 @@
     els.docDrop.classList.toggle('explain-drop-locked', locked);
     els.docDrop.setAttribute('aria-disabled', locked ? 'true' : 'false');
     els.docThumbs.classList.toggle('locked', locked);
+    // 質問欄: 資料を読み込むと表示。回答の生成待ち・生成中は「質問する」を無効化（二重送信防止）
+    els.qaBox.hidden = !doc;
+    els.qaContinue.hidden = !(explain.awaitContinue && running && !answering);
+    updateQaUi();
     // 実行中ロックは他の画面要素（参加者・設定・履歴・モード切替）にも反映する
     setSettingsEditable(!isBusy());
     updateControls();
     updateHistoryControls();
     updateSummaryBtn();
     updateExportButtons();
+  }
+
+  // ジャンプ入力が 1〜スライド数の整数のときだけ「ジャンプ」ボタンを有効にする
+  function jumpValue() {
+    var raw = String(els.explainJump.value).trim();
+    var v = /^\d+$/.test(raw) ? parseInt(raw, 10) : 0;
+    return { raw: raw, value: v, ok: v >= 1 && v <= explainTotal() };
+  }
+  function updateJumpBtn() {
+    var j = jumpValue();
+    els.explainJumpBtn.disabled = !canNavigate() || !j.ok;
+    if (j.raw && !j.ok) els.explainJump.setAttribute('aria-invalid', 'true');
+    else els.explainJump.removeAttribute('aria-invalid');
+  }
+  function updateQaUi() {
+    els.qaAsk.disabled = !docs.doc || isAnswering() || !els.qaQuestion.value.trim();
   }
 
   function refreshExplainerSelect() {
@@ -4318,6 +4447,8 @@
     clearExplainWait();
     clearExplainError();
     var had = !!explain.session;
+    explain.qa = null;
+    explain.awaitContinue = false;
     explain.phase = 'idle';
     explain.paused = false;
     explain.stalled = null;
@@ -4328,18 +4459,8 @@
     updateExplainUi();
   }
 
-  function startExplain() {
-    if (isBusy()) return;
-    var doc = docs.doc;
-    if (!doc) return;
-    clearExplainError();
-    var cfg = getRunConfig(); // デモ判定は Sprint 2 と同じ（トグル未操作ならAPIキーの有無で自動判定）
-    if (cfg.error) { showExplainError(cfg.error); return; }
-    var idx = Number(els.explainSpeaker.value) || 0;
-    var p = participants[idx] || participants[0];
-    if (!p.name.trim()) { showExplainError('説明役の名前を入力してください'); return; }
-    cancelExplainGen();
-    clearExplainWait();
+  // 新しい説明セッションを作る（ログを空にして、以降の説明・質疑を記録する）
+  function newExplainSession(doc, cfg, idx, p) {
     state.session = null; // 説明のログ表示中は、テキスト会話のセッションへの操作（まとめ生成など）を行わない
     setViewed(null);
     clearLog();
@@ -4349,6 +4470,27 @@
       speaker: { idx: idx, name: p.name.trim(), persona: p.persona, color: p.color, model: (p.model || '').trim() },
       cfg: cfg, history: [], completed: {}
     };
+  }
+
+  function startExplain() {
+    if (isBusy()) return;
+    var doc = docs.doc;
+    if (!doc) return;
+    clearExplainError();
+    var cfg = getRunConfig(); // デモ判定は Sprint 2 と同じ（トグル未操作ならAPIキーの有無で自動判定）
+    if (cfg.error) {
+      resetExplainSession(); // 前回の説明のログ・進行状態を残さない（ログは説明のものだけが表示されている場合に限り消す）
+      showExplainError(cfg.error);
+      return;
+    }
+    var idx = Number(els.explainSpeaker.value) || 0;
+    var p = participants[idx] || participants[0];
+    if (!p.name.trim()) { showExplainError('説明役の名前を入力してください'); return; }
+    cancelExplainGen();
+    clearExplainWait();
+    explain.qa = null;
+    explain.awaitContinue = false;
+    newExplainSession(doc, cfg, idx, p);
     explain.phase = 'running';
     explain.paused = false;
     explain.stalled = null;
@@ -4364,6 +4506,7 @@
     clearExplainWait();
     clearExplainError();
     explain.stalled = null;
+    explain.awaitContinue = false;
     explain.phase = 'running';
     explain.current = n; // 現在スライド = 直近に説明の生成を開始したスライド
     s.completed[n] = false;
@@ -4406,6 +4549,12 @@
       if (explain.gen !== gen) return;
       explain.gen = null;
       hideThinking();
+      if (explain.qa && explain.qa.status === 'waiting') {
+        // 質問待ちの間に説明の生成が失敗した場合は、先に回答する。説明は回答後にそのスライドからやり直す
+        addNotice(slideLabel(n, s.total) + ' の説明を生成できませんでした（質問への回答後に、このスライドからやり直します）');
+        startAnswer();
+        return;
+      }
       stallExplain(n, err);
     });
   }
@@ -4424,6 +4573,10 @@
   function advanceExplain() {
     var s = explain.session;
     if (!s || explain.phase !== 'running' || explain.gen) return;
+    if (explain.qa) { // 説明の完了を待っていた質問に、ここで回答を始める
+      if (explain.qa.status === 'waiting') startAnswer();
+      return;
+    }
     var n = explain.current;
     if (n >= s.total) { finishExplainAll(); return; }
     if (explain.paused) {
@@ -4465,12 +4618,150 @@
   }
 
   function retryExplain() {
+    if (explain.qaFailed) { retryAnswer(); return; }
     var s = explain.session;
     if (!s || !explain.stalled || explain.phase !== 'running') return;
     var cfg = getRunConfig(); // 設定を直した場合に備え、最新の接続設定を使う
     if (cfg.error) { showExplainError(cfg.error); els.explainRetry.hidden = false; return; }
     s.cfg = cfg;
     explainSlide(explain.stalled.slide);
+  }
+
+  // ---- 質疑応答（Sprint 9）----
+  // 質問は送信した時点の現在スライド（explain.current）に紐付ける。説明の生成中なら、その完了（または失敗）を待ってから回答を生成する。
+  // 質問から回答の表示まで（explain.qa が有る間）は isAnswering() が真になり、進行操作・説明役の変更・ファイルの読み込みがロックされる。
+  function askQuestion() {
+    var doc = docs.doc;
+    var text = els.qaQuestion.value.trim();
+    if (!doc || !text || isAnswering()) return;
+    var cfg = getRunConfig(); // デモ判定は Sprint 2 と同じ。キー無しで明示的にデモOFFなら、リクエストせずメッセージを出す
+    if (cfg.error) { showExplainError(cfg.error); return; }
+    var idx = Number(els.explainSpeaker.value) || 0;
+    var p = participants[idx] || participants[0];
+    if (!explain.session) {
+      if (!p.name.trim()) { showExplainError('説明役の名前を入力してください'); return; }
+      newExplainSession(doc, cfg, idx, p);
+      explain.phase = 'idle';
+    }
+    var s = explain.session;
+    s.cfg = cfg;
+    clearExplainError();
+    clearExplainWait();
+    explain.stalled = null;     // エラー停止中の質問でも受け付ける（回答後はそのスライドからやり直す）
+    explain.awaitContinue = false;
+    // 説明の開始前は、いま選択しているスライドを現在スライドとして扱う
+    if (explain.phase === 'idle' || !explain.current) explain.current = docs.selected || 1;
+    var n = explain.current;
+    els.qaQuestion.value = '';
+    var entry = { kind: 'question', slide: n, text: text };
+    s.history.push(entry);
+    addQaBubble('question', s.speaker, n, s.total, text);
+    explain.qa = { slide: n, text: text, status: 'waiting', cfg: cfg, entry: entry };
+    if (explain.gen && explain.gen.kind === 'explain') {
+      setExplainStatus('質問を受け付けました。生成中の説明が完了してから回答します…');
+      updateExplainUi();
+    } else {
+      startAnswer();
+    }
+  }
+
+  function startAnswer() {
+    var q = explain.qa, s = explain.session, doc = docs.doc;
+    if (!q || !s || !doc) return;
+    q.status = 'generating';
+    var sp = s.speaker, n = q.slide, cfg = q.cfg;
+    var gen = { kind: 'answer', slide: n, ctrl: new AbortController(), timer: null };
+    explain.gen = gen;
+    showThinking(sp.name, ' が回答を準備中…');
+    setExplainStatus(slideLabel(n, s.total) + ' についての質問に回答を準備中…');
+    updateExplainUi();
+    var wantImage = !cfg.demo && doc.kind === 'pdf' && els.explainImage.checked;
+    var imgP = wantImage ? slideImage(doc, n) : Promise.resolve(null);
+    imgP.then(function (img) {
+      if (explain.gen !== gen) return null; // 中止済み
+      var req = {
+        demoText: demoAnswer(sp, doc, n, s.total, q.text),
+        delay: demoDelay(n + 3),
+        prompt: cfg.demo ? null : buildAnswerPrompt({ speaker: s.speaker, total: s.total, fileName: s.fileName, history: s.history, cfg: cfg }, doc, n, q.text, img, q.entry),
+        model: sp.model || cfg.model,
+        maxTokens: 1024
+      };
+      return generate({ cfg: cfg }, req, gen.ctrl, gen);
+    }).then(function (text) {
+      if (explain.gen !== gen) return; // 「説明を終了」で中止された回答は表示しない
+      explain.gen = null;
+      hideThinking();
+      completeAnswer(q, text);
+    }, function (err) {
+      if (explain.gen !== gen) return;
+      explain.gen = null;
+      hideThinking();
+      failAnswer(q, err);
+    });
+  }
+
+  function completeAnswer(q, text) {
+    var s = explain.session, sp = s.speaker;
+    s.history.push({ kind: 'answer', slide: q.slide, idx: sp.idx, name: sp.name, text: text });
+    addQaBubble('answer', sp, q.slide, s.total, text);
+    explain.qa = null;
+    if (explain.phase !== 'running') {
+      // 説明の開始前・全スライドの説明後・説明の終了後の質問では、回答後に説明は再開しない
+      setExplainStatus('回答しました。');
+      updateExplainUi();
+      return;
+    }
+    explain.paused = false;
+    var next = explainResumeSlide(); // 紐付けたスライドの説明が完了していれば次のスライド、未完了ならそのスライド自身
+    if (next > s.total) { finishExplainAll(); return; }
+    if (els.qaAutoResume.checked) {
+      setExplainStatus('回答しました。約' + Math.round(EXPLAIN_WAIT_MS / 1000) + '秒後に ' + slideLabel(next, s.total) + ' から説明を再開します…');
+      clearExplainWait();
+      explain.waitTimer = setTimeout(function () {
+        explain.waitTimer = null;
+        if (explain.phase === 'running' && !explain.paused && !explain.gen && !explain.qa && explain.session === s) explainSlide(next);
+      }, EXPLAIN_WAIT_MS);
+    } else {
+      explain.awaitContinue = true;
+      setExplainStatus('回答しました。「説明を続ける」を押すと ' + slideLabel(next, s.total) + ' から説明を再開します。');
+    }
+    updateExplainUi();
+  }
+
+  function failAnswer(q, err) {
+    var s = explain.session;
+    explain.qa = null;
+    explain.qaFailed = q;
+    addNotice('エラーのため回答を生成できませんでした');
+    showExplainError(slideLabel(q.slide, s ? s.total : 0) + ' についての質問に回答できませんでした: ' + errorText(err));
+    els.explainRetry.hidden = false;
+    setExplainStatus('エラーのため回答を停止しました。「再試行」で同じ質問への回答をやり直せます。');
+    updateExplainUi();
+  }
+
+  function retryAnswer() {
+    var q = explain.qaFailed;
+    if (!q || !explain.session || isAnswering()) return;
+    var cfg = getRunConfig(); // 設定を直した場合に備え、最新の接続設定を使う
+    if (cfg.error) { showExplainError(cfg.error); els.explainRetry.hidden = false; return; }
+    clearExplainError(); // qaFailed も消える
+    q.cfg = cfg;
+    q.status = 'generating';
+    explain.session.cfg = cfg;
+    explain.qa = q;
+    startAnswer();
+  }
+
+  // 回答後の自動再開がOFFのとき、「説明を続ける」で続きのスライドから再開する
+  function continueExplain() {
+    var s = explain.session;
+    if (!s || !explain.awaitContinue || explain.phase !== 'running' || isAnswering()) return;
+    var cfg = getRunConfig();
+    if (cfg.error) { showExplainError(cfg.error); return; }
+    s.cfg = cfg;
+    explain.awaitContinue = false;
+    var next = explainResumeSlide();
+    if (next > s.total) finishExplainAll(); else explainSlide(next);
   }
 
   function gotoSlide(n) {
@@ -4485,8 +4776,7 @@
   function jumpExplain() {
     if (!canNavigate()) return;
     var total = explain.session.total;
-    var raw = String(els.explainJump.value).trim();
-    var v = /^\d+$/.test(raw) ? parseInt(raw, 10) : 0;
+    var v = jumpValue().value;
     if (v < 1 || v > total) {
       showExplainError('ジャンプ先は 1〜' + total + ' の整数で指定してください');
       els.explainJump.setAttribute('aria-invalid', 'true');
@@ -4519,14 +4809,24 @@
 
   function endExplain() {
     if (!(explain.phase === 'running' || isAnswering())) return;
-    cancelExplainGen(); // 生成中の説明（回答）は中止し、ログには追加しない
+    var wasRunning = explain.phase === 'running';
+    var wasAnswering = isAnswering();
+    cancelExplainGen(); // 生成中の説明（回答）は中止し、ログには追加しない（質問の吹き出しは残る）
     clearExplainWait();
     clearExplainError();
+    explain.qa = null;
+    explain.awaitContinue = false;
     explain.paused = false;
     explain.stalled = null;
-    explain.phase = 'ended';
-    addNotice('説明を終了しました');
-    setExplainStatus('説明を終了しました。「説明を開始」でスライド1からやり直せます。');
+    if (wasRunning) {
+      explain.phase = 'ended';
+      addNotice('説明を終了しました');
+      setExplainStatus('説明を終了しました。「説明を開始」でスライド1からやり直せます。');
+    } else {
+      // 説明の終了後（または全スライド説明後）に行った質問の回答生成を中止した場合
+      if (wasAnswering) addNotice('回答の生成を中止しました');
+      setExplainStatus('回答の生成を中止しました。');
+    }
     updateExplainUi();
   }
 
@@ -4540,6 +4840,13 @@
   els.explainJump.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); jumpExplain(); }
   });
+  els.explainJump.addEventListener('input', updateJumpBtn);
+  els.qaQuestion.addEventListener('input', updateQaUi);
+  els.qaQuestion.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); askQuestion(); }
+  });
+  els.qaAsk.addEventListener('click', askQuestion);
+  els.qaContinue.addEventListener('click', continueExplain);
   els.explainAuto.addEventListener('change', function () {
     // 待機中に「自動で次へ進む」の設定を切り替えたら、その場で進行を組み直す
     var s = explain.session;
