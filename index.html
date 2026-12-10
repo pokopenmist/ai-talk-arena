@@ -511,10 +511,13 @@
             <input type="checkbox" id="explain-live-mic">
             <label for="explain-live-mic" style="margin:0;">マイクで質問する</label>
           </div>
-          <div class="hint">GPT-Live は約$0.05/分（アクティブ時）です。説明開始時にセッションを1つ張り、説明の終了まで維持します。マイクでの質問は今後のバージョンで対応予定のため、現在は無音の入力で接続します。</div>
+          <div class="hint">GPT-Live は約$0.05/分（アクティブ時）です。説明開始時にセッションを1つ張り、説明の終了まで維持します。「マイクで質問する」をONにすると、説明中にマイクの声で質問でき、GPT-Live が声で回答します（質問と回答の文字起こしはログに「（音声）」付きで表示されます）。OFFのときはマイクを使わず、無音の入力で接続します。</div>
           <div class="live-state-row">
             <span>接続状態: <strong id="explain-live-conn" data-phase="idle">未接続</strong></span>
             <span>発話状態: <strong id="explain-live-speak" data-speaking="0">待機中</strong></span>
+          </div>
+          <div class="buttons" style="margin-top:8px;">
+            <button type="button" id="explain-live-mute" class="secondary" aria-pressed="false" hidden>マイクをミュート</button>
           </div>
           <div class="duel-meter">
             <span>経過時間: <strong id="explain-live-elapsed">00:00</strong></span>
@@ -914,6 +917,7 @@
     explainLiveBadge: document.getElementById('explain-live-badge'),
     explainLiveVoice: document.getElementById('explain-live-voice'),
     explainLiveMic: document.getElementById('explain-live-mic'),
+    explainLiveMute: document.getElementById('explain-live-mute'),
     explainLiveConn: document.getElementById('explain-live-conn'),
     explainLiveSpeak: document.getElementById('explain-live-speak'),
     explainLiveElapsed: document.getElementById('explain-live-elapsed'),
@@ -997,6 +1001,7 @@
     qa: null,            // 回答待ち・回答生成中の質問 { slide, text, status: 'waiting'|'generating', cfg, entry }
     qaFailed: null,      // 回答の生成に失敗した質問（「再試行」で同じ質問への回答をやり直す）
     awaitContinue: false, // 回答後の自動再開がOFFのため、「説明を続ける」待ちか
+    afterVq: false,      // 音声質疑が終わったとき説明の生成中だった場合、その説明の完了後に再開位置の規則で説明を再開する（Sprint 12）
     speaking: null       // 読み上げ中の発話 { cont }（終了を待って次の進行に移る）。読み上げていなければ null
   };
   // ---- 資料説明の GPT-Live セッションの状態（Sprint 11）----
@@ -1006,6 +1011,8 @@
   var docDemoOpts = { silent: false }; // テスト用: true の間、音声デモは擬似 output_transcript を流さない
   var dlive = {
     active: false, phase: 'idle', demo: false, runId: 0, muted: false, injected: false,
+    micOn: false, pauseMuted: false, userMuted: false, // マイクで質問する（Sprint 12）。muted は実効のミュート状態（一時停止 or 手動）
+    vq: null,                 // 進行中の音声質疑 { slide, qEntry, qEl, endMs, aEntry, aEl, state: 'asking'|'answering', ... }。無ければ null
     pc: null, dc: null, stream: null, audioEl: null, abort: null,
     sent: [],                 // 送信した（デモでは送信したことにした）クライアントイベント
     wait: null, speaking: false, quietTimer: null,
@@ -2126,6 +2133,7 @@
       if (isDoc) {
         out.slide = typeof e.slide === 'number' ? e.slide : 0;
         out.empty = !!e.empty;
+        out.input = kind === 'explain' ? '' : (e.input === 'voice' ? 'voice' : 'text'); // 質問・回答の入力手段（音声/テキスト）
       }
       return out;
     });
@@ -2204,6 +2212,7 @@
       entries: s.history.map(function (h) {
         return {
           kind: h.kind, idx: 0, number: 0, slide: h.slide, empty: !!h.empty,
+          input: h.kind === 'explain' ? '' : (h.input === 'voice' ? 'voice' : 'text'),
           name: h.kind === 'question' ? USER_LABEL : (h.name || sp.name),
           text: h.text
         };
@@ -2349,8 +2358,8 @@
     addNotice('元の資料は保存されていません（説明・質疑のテキストだけを表示しています）');
     rec.entries.forEach(function (e) {
       var sp = { name: e.name || p0.name, color: p0.color };
-      if (e.kind === 'question') addQaBubble('question', sp, e.slide, rec.slideCount, e.text);
-      else if (e.kind === 'answer') addQaBubble('answer', sp, e.slide, rec.slideCount, e.text);
+      if (e.kind === 'question') addQaBubble('question', sp, e.slide, rec.slideCount, e.text, e.input === 'voice');
+      else if (e.kind === 'answer') addQaBubble('answer', sp, e.slide, rec.slideCount, e.text, e.input === 'voice');
       else addExplainBubble(sp, e.slide, rec.slideCount, e.text, e.empty);
     });
     els.log.scrollTop = 0;
@@ -2428,7 +2437,7 @@
     L.push('## 説明と質疑');
     L.push('');
     rec.entries.forEach(function (e) {
-      var label = DOC_KIND_LABEL[e.kind] || '説明';
+      var label = (DOC_KIND_LABEL[e.kind] || '説明') + (e.input === 'voice' ? '（音声）' : '');
       var who = e.kind === 'question' ? (e.name || USER_LABEL) : (e.name || sp.name);
       L.push('### [' + label + '] スライド ' + e.slide + '/' + rec.slideCount + ' ' + who);
       L.push('');
@@ -2456,6 +2465,8 @@
           order: i + 1,
           kind: e.kind,
           kindLabel: DOC_KIND_LABEL[e.kind] || '説明',
+          input: e.kind === 'explain' ? null : (e.input === 'voice' ? 'voice' : 'text'),
+          inputLabel: e.kind === 'explain' ? null : (e.input === 'voice' ? '音声' : 'テキスト'),
           slide: e.slide,
           speaker: e.kind === 'question' ? (e.name || USER_LABEL) : (e.name || sp.name),
           text: e.text
@@ -4409,7 +4420,7 @@
   // これまでの質問と回答のやり取り（直近のもの）。skipEntry は今回の質問（二重に含めないため）
   function qaHistoryText(s, skipEntry) {
     return s.history.filter(function (h) { return (h.kind === 'question' || h.kind === 'answer') && h !== skipEntry; }).slice(-12).map(function (h) {
-      return h.kind === 'question' ? 'スライド ' + h.slide + ' で質問: ' + clip(h.text, 300) : '回答: ' + clip(h.text, 300);
+      return h.kind === 'question' ? 'スライド ' + h.slide + ' で' + (h.input === 'voice' ? '（音声で）' : '') + '質問: ' + clip(h.text, 300) : '回答: ' + clip(h.text, 300);
     }).join('\n');
   }
 
@@ -4515,12 +4526,13 @@
   }
 
   // ---- 吹き出し ----
-  function addQaBubble(kind, sp, n, total, text) {
+  function addQaBubble(kind, sp, n, total, text, voiceInput) {
     var b = document.createElement('div');
     b.className = 'bubble ' + kind;
     b.setAttribute('data-kind', kind);
     b.setAttribute('data-slide', String(n));
-    var name = kind === 'question' ? 'あなた（質問）' : sp.name;
+    var name = kind === 'question' ? (voiceInput ? 'あなた（質問・音声）' : 'あなた（質問）') : sp.name;
+    if (voiceInput) b.setAttribute('data-input', 'voice');
     if (kind === 'answer') { b.style.setProperty('--c', sp.color); b.setAttribute('data-speaker', sp.name); }
     var meta = document.createElement('div');
     meta.className = 'meta';
@@ -4743,6 +4755,7 @@
     var had = !!explain.session;
     explain.qa = null;
     explain.awaitContinue = false;
+    explain.afterVq = false;
     explain.phase = 'idle';
     explain.paused = false;
     explain.stalled = null;
@@ -4804,6 +4817,8 @@
     cancelExplainGen();
     clearExplainWait();
     clearExplainError();
+    closeVoiceQa(); // 音声質疑の進行保留を解除する（質疑の吹き出しはログに残る）
+    explain.afterVq = false;
     explain.stalled = null;
     explain.awaitContinue = false;
     explain.phase = 'running';
@@ -4868,6 +4883,8 @@
     if (n >= s.total && !explain.qa) saveExplainHistory(); // 最後のスライドの説明が表示された時点で保存（読み上げの終了は待たない）
     // 質問が回答待ちのときは読み上げず、すぐ回答に移る。説明が表示されたら読み上げ、終了を待って次の進行へ
     if (explain.qa) advanceExplain();
+    else if (dlive.vq) updateExplainUi(); // 音声質疑中は読み上げず、質疑の終了後に再開位置の規則で説明を再開する
+    else if (explain.afterVq) { explain.afterVq = false; afterAnswer(s); } // 説明の生成中に音声質疑が終わっていた場合
     else voiceThen(text, 'explain', n, advanceExplain);
   }
 
@@ -4879,6 +4896,7 @@
       if (explain.qa.status === 'waiting') startAnswer();
       return;
     }
+    if (dlive.vq) return; // 音声質疑の終了を待ってから進行する
     if (explain.speaking) return; // 読み上げ中は、終了を待ってから進行する
     var n = explain.current;
     if (n >= s.total) { finishExplainAll(); return; }
@@ -5019,7 +5037,7 @@
 
   // 回答（と読み上げ）が終わった後の進行
   function afterAnswer(s) {
-    if (explain.session !== s || explain.qa || explain.gen) return;
+    if (explain.session !== s || explain.qa || explain.gen || dlive.vq) return;
     if (explain.phase !== 'running') {
       // 説明の開始前・全スライドの説明後・説明の終了後の質問では、回答後に説明は再開しない
       setExplainStatus('回答しました。');
@@ -5119,6 +5137,7 @@
     } else {
       explain.paused = false;
       setDocMute(false);
+      closeVoiceQa(); // 再開を押したら、音声質疑の進行保留を解除する
       if (explain.gen) {
         setExplainStatus(slideLabel(explain.current, s.total) + ' を説明中…');
       } else if (s.completed[explain.current] && !els.explainAuto.checked) {
@@ -5137,6 +5156,8 @@
     var wasRunning = explain.phase === 'running';
     var wasAnswering = isAnswering();
     cancelSpeech();
+    closeVoiceQa();
+    explain.afterVq = false;
     cancelExplainGen(); // 生成中の説明（回答）は中止し、ログには追加しない（質問の吹き出しは残る）
     clearExplainWait();
     clearExplainError();
@@ -5171,7 +5192,10 @@
   // 2000ms 新たな delta が来なければ発話完了とみなして自動進行する。commentary 送信から 15 秒 delta が無ければ1回だけ再送し、
   // さらに 15 秒無ければ「発話なし」として（エラーにせず）次へ進む。output_transcript はログに吹き出しとして表示しない。
   // 音声エラー時は音声だけを止め、説明はテキストのみで続行する（縮退）。
-  // マイクでの質問（Sprint 12）に備え、入力音声の取得は acquireDocInput()、受信した input_transcript は onDocInputDelta() に集約している。
+  // マイクでの質問（Sprint 12）: 「マイクで質問する」ONなら、入力音声を acquireDocInput() で取得して接続する（getUserMedia → POST の順）。
+// 受信した session.input_transcript.delta は onDocInputDelta() で「あなた（質問・音声）」の吹き出しに連結し、
+// その後の output_transcript.delta が発話完了（最後の delta から2000ms）と判定されるまでを「音声質疑」として回答の吹き出しに連結する。
+// 音声質疑の間は次のスライドへ進まず、完了後に Sprint 9 の再開規則（afterAnswer）で説明を再開する。
   var DOC_QUIET_MS = 2000;      // 最後の delta からこの時間 delta が来なければ発話完了
   var DOC_START_MS = 15000;     // commentary 送信からこの時間 delta が無ければ再促し（1回）→ 発話なし
   var DOC_CHUNK_MAX = 500;      // commentary.append の1回あたりの最大文字数
@@ -5213,6 +5237,11 @@
     els.explainLiveConn.setAttribute('data-phase', dlive.phase);
     els.explainLiveSpeak.textContent = dlive.speaking ? '話しています' : '待機中';
     els.explainLiveSpeak.setAttribute('data-speaking', dlive.speaking ? '1' : '0');
+    // 「マイクで質問する」ONの稼働中は「マイクをミュート」ボタンを表示する
+    els.explainLiveMute.hidden = !(dlive.active && dlive.micOn);
+    els.explainLiveMute.disabled = dlive.phase === 'closing';
+    els.explainLiveMute.textContent = dlive.userMuted ? 'ミュート解除' : 'マイクをミュート';
+    els.explainLiveMute.setAttribute('aria-pressed', dlive.userMuted ? 'true' : 'false');
     // 稼働中（と説明の進行中）は、音声エンジン・声・マイク設定を変更できない
     var lock = dlive.active || explainLocked();
     els.explainEngine.disabled = lock;
@@ -5234,11 +5263,33 @@
     return ok;
   }
 
-  // 一時停止中はマイク入力をミュートする（再開で解除）。接続前に一時停止した場合は、接続後に反映する
-  function setDocMute(on) {
-    if (!dlive.active || dlive.phase === 'closing' || dlive.muted === on) return;
-    dlive.muted = on;
-    if (dlive.phase === 'live') sendDoc({ type: on ? 'session.input_audio.mute' : 'session.input_audio.unmute' });
+  // マイク入力のミュート。実効のミュート = 一時停止中 or 「マイクをミュート」ボタン。接続前の指定は、接続後（setDocLive）に反映する
+  function docMuteWanted() { return !!(dlive.pauseMuted || dlive.userMuted); }
+  function applyDocTrackEnabled() {
+    var want = docMuteWanted();
+    try { if (dlive.stream) dlive.stream.getAudioTracks().forEach(function (t) { t.enabled = !want; }); } catch (e) { /* 無視 */ }
+  }
+  function setDocMute(on) { // 一時停止（on）・再開（off）
+    if (!dlive.active || dlive.phase === 'closing' || dlive.pauseMuted === on) return;
+    dlive.pauseMuted = on;
+    var want = docMuteWanted();
+    var changed = want !== dlive.muted;
+    dlive.muted = want;
+    applyDocTrackEnabled();
+    if (changed && dlive.phase === 'live') sendDoc({ type: want ? 'session.input_audio.mute' : 'session.input_audio.unmute' });
+  }
+  // 「マイクをミュート」ボタン: 押すと session.input_audio.mute、もう一度押すと session.input_audio.unmute
+  function toggleDocUserMute() {
+    if (!dlive.active || dlive.phase === 'closing' || !dlive.micOn) return;
+    dlive.userMuted = !dlive.userMuted;
+    var want = docMuteWanted();
+    dlive.muted = want;
+    applyDocTrackEnabled();
+    if (dlive.phase === 'live') {
+      if (dlive.userMuted) sendDoc({ type: 'session.input_audio.mute' });
+      else if (!want) sendDoc({ type: 'session.input_audio.unmute' });
+    }
+    updateDocLiveUi();
   }
 
   // 本文を maxLen 文字以内に分割する（順に連結すると元の本文に一致する。可能なら句点・改行で区切る）
@@ -5262,7 +5313,7 @@
   // ---- 発話（commentary 送信 → 発話完了の判定）----
   // text を GPT-Live に話させ、発話完了（または発話なし）で cont を呼ぶ。音声が使えない場合は即 cont を呼ぶ（テキストのみ）
   function liveSpeak(text, kind, slide, cont) {
-    if (!dlive.active || dlive.phase === 'closing' || explain.paused) { cont(); return; }
+    if (!dlive.active || dlive.phase === 'closing' || explain.paused || dlive.vq) { cont(); return; } // 音声質疑中は話させない
     var tok = { live: true, cont: cont };
     explain.speaking = tok;
     var w = { tok: tok, text: text, kind: kind, slide: slide, sent: false, gotDelta: false, retried: false, timer: null };
@@ -5329,10 +5380,11 @@
     dlive.wait = null;
   }
 
-  function onDocOutputDelta() {
+  function onDocOutputDelta(ev) {
     dlive.speaking = true;
     if (dlive.quietTimer) clearTimeout(dlive.quietTimer);
     dlive.quietTimer = setTimeout(onDocQuiet, DOC_QUIET_MS);
+    if (dlive.vq) appendVoiceAnswer(dlive.vq, ev.delta);
     var w = dlive.wait;
     if (w && !w.gotDelta) {
       w.gotDelta = true;
@@ -5345,12 +5397,153 @@
     dlive.quietTimer = null;
     dlive.speaking = false;
     updateDocLiveUi();
+    var vq = dlive.vq;
+    if (vq) {
+      // 音声質疑中の発話完了 = 回答の発話完了。質問だけで回答がまだ無い間は、説明の発話完了では進まない
+      if (vq.state === 'answering') finishVoiceQa(vq, false);
+      return;
+    }
     var w = dlive.wait;
     if (w && w.gotDelta) finishLiveWait(w); // 最後の delta から DOC_QUIET_MS 経過 = 発話完了
   }
 
-  // マイクでの質問（Sprint 12）で、ここに input_transcript.delta の処理を実装する
-  function onDocInputDelta(ev) { /* Sprint 11 では何もしない（マイクでの質問は Sprint 12） */ }
+  // ---- 音声での質問（Sprint 12）----
+  var DOC_VQ_NOANSWER_MS = 60000;   // 質問の最後の delta からこの時間、回答の delta が無ければ回答なしとして説明を再開する
+  var DOC_VQ_DEMO_DELAY_MS = 2000;  // 音声デモ: 質問の最後の delta からこの時間後に、擬似回答を流し始める
+  var DOC_VQ_DEMO_STEP_MS = 400;    // 音声デモ: 擬似回答の delta の間隔
+  var DOC_VQ_DEMO_PIECES = 5;
+
+  function clearVqTimers(vq) {
+    if (!vq) return;
+    if (vq.noAnswerTimer) { clearTimeout(vq.noAnswerTimer); vq.noAnswerTimer = null; }
+    if (vq.demoStartTimer) { clearTimeout(vq.demoStartTimer); vq.demoStartTimer = null; }
+    vq.demoTimers.forEach(function (t) { clearTimeout(t); });
+    vq.demoTimers = [];
+  }
+
+  // 質問の受信中: 回答なしタイムアウトと（音声デモの）擬似回答の開始を、質問の最後の delta から数え直す
+  function armVoiceQaTimers(vq) {
+    if (vq.noAnswerTimer) clearTimeout(vq.noAnswerTimer);
+    vq.noAnswerTimer = setTimeout(function () {
+      vq.noAnswerTimer = null;
+      if (dlive.vq === vq && vq.state === 'asking') finishVoiceQa(vq, true);
+    }, DOC_VQ_NOANSWER_MS);
+    if (vq.demoStartTimer) { clearTimeout(vq.demoStartTimer); vq.demoStartTimer = null; }
+    if (dlive.demo && !docDemoOpts.silent) {
+      vq.demoStartTimer = setTimeout(function () {
+        vq.demoStartTimer = null;
+        if (dlive.vq === vq && vq.state === 'asking' && !docDemoOpts.silent) playDemoVoiceAnswer(vq);
+      }, DOC_VQ_DEMO_DELAY_MS);
+    }
+  }
+
+  // 音声デモ: 質問文を含む決定的な擬似回答を、連続した start_ms/end_ms の output_transcript.delta として流す
+  function playDemoVoiceAnswer(vq) {
+    var s = explain.session, doc = docs.doc;
+    if (!s || !doc) return;
+    var text = demoAnswer(s.speaker, doc, vq.slide, s.total, vq.qEntry.text);
+    var pieces = splitContent(text, Math.max(10, Math.ceil(text.length / DOC_VQ_DEMO_PIECES)));
+    var runId = dlive.runId;
+    pieces.forEach(function (piece, i) {
+      var ev = { type: 'session.output_transcript.delta', delta: piece, start_ms: i * DOC_VQ_DEMO_STEP_MS, end_ms: (i + 1) * DOC_VQ_DEMO_STEP_MS };
+      vq.demoTimers.push(setTimeout(function () {
+        if (!dlive.active || dlive.runId !== runId || dlive.vq !== vq) return;
+        handleDocEvent(ev);
+      }, i * DOC_VQ_DEMO_STEP_MS));
+    });
+  }
+
+  function startVoiceQa(s, text, endMs) {
+    closeVoiceQa(); // 回答中に新しい質問が始まった場合は、前の質疑を（再開せずに）閉じる
+    clearExplainWait(); // 次のスライドへの自動進行の待ち時間を止める
+    if (dlive.demo) clearDocLiveScript(); // 音声デモの擬似発話（説明の発話）が回答に混ざらないようにする
+    var n = explain.current || docs.selected || 1; // 質問は、受信した時点の現在スライドに紐付ける
+    var entry = { kind: 'question', slide: n, text: text, input: 'voice' };
+    s.history.push(entry);
+    var el = addQaBubble('question', s.speaker, n, s.total, text, true);
+    var vq = { slide: n, qEntry: entry, qEl: el, endMs: endMs, aEntry: null, aEl: null, state: 'asking',
+      noAnswerTimer: null, demoStartTimer: null, demoTimers: [] };
+    dlive.vq = vq;
+    var w = dlive.wait;
+    if (w) { // 説明の発話中の質問: 説明の発話完了待ちは、質疑の完了まで一体として扱う（再促しはしない）
+      if (w.timer) { clearTimeout(w.timer); w.timer = null; }
+      w.merged = true;
+    }
+    setExplainStatus(slideLabel(n, s.total) + ' について音声で質問を受け付けています…');
+    armVoiceQaTimers(vq);
+    updateExplainUi();
+    return vq;
+  }
+
+  function onDocInputDelta(ev) {
+    var s = explain.session;
+    var d = ev && ev.delta;
+    if (!s || typeof d !== 'string' || d === '' || dlive.phase === 'closing') return;
+    var en = typeof ev.end_ms === 'number' ? ev.end_ms : null;
+    var vq = dlive.vq;
+    if (!vq || vq.state !== 'asking') {
+      startVoiceQa(s, d, en);
+      return;
+    }
+    vq.qEntry.text += d; // 連続した delta は1つの吹き出しに連結する
+    var body = vq.qEl.querySelector('.body');
+    if (body) body.textContent = vq.qEntry.text;
+    if (en !== null) vq.endMs = en;
+    armVoiceQaTimers(vq);
+    scrollLogToBottom();
+    updateExportButtons();
+  }
+
+  // 質問の後の output_transcript.delta は、回答として「回答」吹き出しに連結する
+  function appendVoiceAnswer(vq, d) {
+    var s = explain.session;
+    if (!s || typeof d !== 'string' || d === '') return;
+    if (vq.state === 'asking') {
+      vq.state = 'answering';
+      if (vq.noAnswerTimer) { clearTimeout(vq.noAnswerTimer); vq.noAnswerTimer = null; }
+      if (vq.demoStartTimer) { clearTimeout(vq.demoStartTimer); vq.demoStartTimer = null; }
+      var sp = s.speaker;
+      vq.aEntry = { kind: 'answer', slide: vq.slide, idx: sp.idx, name: sp.name, text: d, input: 'voice' };
+      s.history.push(vq.aEntry);
+      vq.aEl = addQaBubble('answer', sp, vq.slide, s.total, d, true);
+      setExplainStatus(slideLabel(vq.slide, s.total) + ' についての音声の質問に GPT-Live が回答中…');
+    } else {
+      vq.aEntry.text += d;
+      var body = vq.aEl.querySelector('.body');
+      if (body) body.textContent = vq.aEntry.text;
+      scrollLogToBottom();
+    }
+    updateExportButtons();
+  }
+
+  // 音声質疑の進行保留を解除する（再開はしない。ログ・履歴の吹き出しは残る）
+  function closeVoiceQa() {
+    var vq = dlive.vq;
+    if (!vq) return;
+    clearVqTimers(vq);
+    dlive.vq = null;
+    var w = dlive.wait;
+    if (w && w.merged) { cancelLiveWait(); if (explain.speaking === w.tok) explain.speaking = null; }
+  }
+
+  // 回答の発話完了（または回答なし）。Sprint 9 の再開規則で説明を再開する
+  function finishVoiceQa(vq, noAnswer) {
+    if (dlive.vq !== vq) return;
+    closeVoiceQa();
+    var s = explain.session;
+    if (!s) return;
+    if (noAnswer) setExplainStatus('音声での質問に対する回答が得られませんでした。');
+    if (explain.phase === 'done' || explain.phase === 'ended') saveExplainHistory(); // 全スライド後の質疑は、同じ履歴項目を更新する
+    updateExplainUi();
+    resumeAfterVoiceQa(s);
+  }
+
+  function resumeAfterVoiceQa(s) {
+    if (explain.session !== s) return;
+    if (explain.stalled) { updateExplainUi(); return; } // エラー停止中は「再試行」を待つ
+    if (explain.gen) { explain.afterVq = true; return; } // 説明の生成中なら、その完了後に再開する
+    afterAnswer(s);
+  }
 
   // 説明・回答を表示した後の音声化。ブラウザ読み上げ（Sprint 10）と GPT-Live を切り替える
   function voiceThen(text, kind, slide, cont) {
@@ -5368,7 +5561,7 @@
         setDocLive();
         break;
       case 'session.output_transcript.delta':
-        if (typeof ev.delta === 'string' && ev.delta !== '') onDocOutputDelta();
+        if (typeof ev.delta === 'string' && ev.delta !== '') onDocOutputDelta(ev);
         break; // 発話の文字起こしはログに吹き出しとして表示しない
       case 'session.input_transcript.delta':
         onDocInputDelta(ev);
@@ -5443,11 +5636,16 @@
     opts = opts || {};
     dlive.active = false;
     dlive.runId += 1; // 進行中の非同期処理を無効化
+    var vq = dlive.vq; // 進行中の音声質疑（音声が止まるので、質疑は打ち切って説明を続ける）
+    dlive.vq = null;
+    if (vq) clearVqTimers(vq);
     clearDocLiveTimers();
     if (dlive.abort) { try { dlive.abort.abort(); } catch (e) { /* 無視 */ } dlive.abort = null; }
     teardownDocLiveMedia();
     dlive.phase = 'idle';
     dlive.muted = false;
+    dlive.pauseMuted = false;
+    dlive.userMuted = false;
     dlive.speaking = false;
     dlive.endedAt = Date.now();
     var w = dlive.wait;
@@ -5460,7 +5658,8 @@
     }
     updateExplainUi();
     // 発話の完了待ちだった処理は、発話を待たずに続行する（自動進行ONならそのまま次へ）
-    if (tok) tok.cont();
+    if (vq && opts.error) resumeAfterVoiceQa(explain.session); // 音声質疑中だった場合は、再開位置の規則で続行する
+    else if (tok) tok.cont();
   }
 
   // 同期的に閉じる（新しい説明の開始・資料の入れ替え。確認待ちなし）
@@ -5476,6 +5675,7 @@
     var runId = dlive.runId;
     var prev = dlive.phase;
     cancelLiveWait();
+    closeVoiceQa();
     clearDocLiveScript();
     ['startTimer', 'connTimer'].forEach(function (k) {
       if (dlive[k]) { clearTimeout(dlive[k]); dlive[k] = null; }
@@ -5502,7 +5702,7 @@
   }
 
   // ---- 接続 ----
-  function buildDocLiveInstructions(s, doc) {
+  function buildDocLiveInstructions(s, doc, micOn) {
     var sp = s.speaker;
     return 'あなたは「' + sp.name + '」という名前のAIキャラクターとして、資料（スライド）を聞き手に声で説明する説明役を務めます。\n' +
       '【あなたの性格・立場】\n' + (sp.persona.trim() || '（指定なし）') + '\n\n' +
@@ -5511,22 +5711,24 @@
       '【ルール】\n' +
       '- 日本語で話す。\n' +
       '- 進行役から「スライド n/N の説明を今すぐ声に出して話してください」という指示と、続けて話す内容（commentary）が渡される。渡された内容を、' + sp.name + 'として自然な話し言葉で、内容を落とさず声に出して話す。\n' +
-      '- 指示が来るまで、自分から話し始めない。\n' +
+      (micOn
+        ? '- 進行役の指示が来るまで、自分から話し始めない。ただし、説明中に聞き手（ユーザー）から声で質問されたら、指示を待たずに、現在のスライド（直近に説明を指示されたスライド）と資料の内容に基づいて簡潔に答える（2〜4文程度）。資料に書かれていないことは創作せず、その旨を伝える。\n'
+        : '- 指示が来るまで、自分から話し始めない。\n') +
       '- 渡された内容に無い事実を付け加えない。\n' +
       '- 名前の接頭辞は付けず、話す内容だけを話す。';
   }
 
-  function docLiveSessionBody(s, doc, set, voiceName) {
+  function docLiveSessionBody(s, doc, set, voiceName, micOn) {
     return {
       model: set.voiceModel || DEFAULT_VOICE_MODEL,
-      instructions: buildDocLiveInstructions(s, doc),
+      instructions: buildDocLiveInstructions(s, doc, !!micOn),
       audio: { output: { voice: voiceName } }
     };
   }
 
-  // 入力音声の取得。Sprint 11 では無音の入力（トラック無し）で接続する。
-  // Sprint 12 で、「マイクで質問する」ON のときに getMicStream() を返すよう差し替える。
-  function acquireDocInput(/* micOn */) { return Promise.resolve(null); }
+  // 入力音声の取得。「マイクで質問する」ON のときだけ getUserMedia でマイクを取得する（拒否・未接続などは日本語エラーで reject）。
+  // OFF のときは無音の入力（トラック無し）で接続する。
+  function acquireDocInput(micOn) { return micOn ? getMicStream() : Promise.resolve(null); }
 
   function startDocLive() {
     var s = explain.session, doc = docs.doc;
@@ -5543,6 +5745,10 @@
     dlive.demo = demo;
     dlive.runId += 1;
     dlive.muted = false;
+    dlive.pauseMuted = false;
+    dlive.userMuted = false;
+    dlive.micOn = !!els.explainLiveMic.checked;
+    dlive.vq = null;
     dlive.injected = false;
     dlive.speaking = false;
     dlive.sent = [];
@@ -5560,7 +5766,7 @@
         handleDocEvent({ type: 'session.started' });
       }, 600);
     } else {
-      startDocLiveReal(runId, s, set, docLiveSessionBody(s, doc, set, voiceName));
+      startDocLiveReal(runId, s, set, docLiveSessionBody(s, doc, set, voiceName, dlive.micOn));
     }
   }
 
@@ -5570,9 +5776,10 @@
     dlive.abort = ctrl;
     var pc = null;
 
-    acquireDocInput(false).then(function (stream) {
+    acquireDocInput(dlive.micOn).then(function (stream) {
       if (!alive()) { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); throw VOICE_CANCEL; }
       dlive.stream = stream || null;
+      applyDocTrackEnabled(); // 接続前に一時停止・ミュートされていた場合
       pc = new RTCPeerConnection();
       dlive.pc = pc;
 
@@ -5650,6 +5857,7 @@
     el.addEventListener('change', function () { saveDocLiveSettings(); updateExplainUi(); });
   });
 
+  els.explainLiveMute.addEventListener('click', toggleDocUserMute);
   els.explainStart.addEventListener('click', startExplain);
   els.explainPause.addEventListener('click', togglePauseExplain);
   els.explainPrev.addEventListener('click', function () { gotoSlide(explain.current - 1); });
