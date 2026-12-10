@@ -1,6 +1,6 @@
 ---
 sprint: 7
-status: in_progress
+status: pass
 attempt: 1
 max_attempts: 3
 ---
@@ -39,3 +39,23 @@ max_attempts: 3
   - PPTXの読み順は図形の文書順（z順）で、見た目の位置順ではない。画像・図・グラフは表示しない（スコープ外）。
   - pdf.js は 3.11.174（クラシックスクリプト版が使える最終系列）を採用。`isEvalSupported:false` で既知の脆弱性を緩和している。技術選定理由: `file://` で ES モジュールが読めないため、UMD の通常スクリプトで読める版を選んだ。
 - アプリの起動方法: ビルド不要。`D:\dev\conversation_api\index.html` をブラウザで直接開く（`file://`）、または `D:\dev\conversation_api` で `python -m http.server 8000` を実行して `http://localhost:8000/` を開く。「利用モード」で「資料説明」を選び、`tests/fixtures/` のファイルを読み込む。
+
+### 評価結果 (Attempt 1) — 2026-12-10
+- 総合判定: PASS
+- 検証環境: python -m http.server（ルートとサブパス /ai-talk-arena/）+ Playwright MCP。file:// は Python Playwright の headless Chromium で確認。サーバーは停止済み。
+- 基準1（「資料説明」モード、ファイル入力・ドロップ領域の表示/非表示）: PASS
+- 基準2（tests/fixtures の6ファイルとマーカー）: PASS
+- 基準3（sample.pdf: 全3枚・番号付きサムネイル・描画内容が異なる）: PASS
+- 基準4（1枚目選択・大表示・抽出テキスト、サムネイル2で切替）: PASS
+- 基準5（sample.pptx: 簡易プレビュー、ノートはスライド2のみ）: PASS
+- 基準6（DataTransfer drop で読み込み）: PASS
+- 基準7（no-text.pdf: テキストなし表示、エラーにならない）: PASS
+- 基準8（legacy.ppt / .txt のエラー）: PASS
+- 基準9（broken.pdf / broken.pptx のエラー後に正常読み込み）: PASS
+- 基準10（30MB超のエラー）: PASS
+- 基準11（読み込み中表示、再読み込みで完全置換）: PASS
+- 基準12（外部ホスト・POST なし、同梱ライブラリの GET のみ、相対参照、LICENSE 同梱）: PASS
+- 基準13（file:// とサブパスで動作、未処理エラーなし）: PASS
+- 基準14（375px 横スクロールなし、Sprint 1〜6 回帰）: PASS
+- FAILの詳細: なし
+- 改善提案（合否に影響なし）: 読み込み失敗後に非表示の #doc-info に前資料の文言が残る。375px で資料説明モード時に参加者パネルがプレビューの上に出る。
