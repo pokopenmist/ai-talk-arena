@@ -1,6 +1,6 @@
 ---
 sprint: 12
-status: in_progress
+status: pass
 attempt: 1
 max_attempts: 3
 ---
@@ -49,3 +49,22 @@ Playwright（Python、`page.clock` による時間進行、実接続は `window.
   - 回答の delta が来ない場合の保留は 60 秒で解除（仕様に無い保険）。
   - 音声質疑中は、説明の生成が完了してもその説明は音声化せず（テキストのみ）、質疑完了後に続きのスライドから説明を再開する。
 - アプリの起動方法: ビルド不要。`D:\dev\conversation_api\index.html` をブラウザで直接開く（`file://`）、または `D:\dev\conversation_api` で `python -m http.server 8000` を実行して `http://localhost:8000/` を開く。「利用モード」で「資料説明」→ `tests/fixtures/sample.pdf` 等を読み込み →「音声エンジン」で「GPT-Live」を選び「マイクで質問する」をON →「説明を開始」。音声用キー未設定なら音声デモモード（マイク不使用、`injectEvent("doc", {type:"session.input_transcript.delta", delta:"…", start_ms:0, end_ms:500})` で質問を注入できる）。実接続は「設定」で音声用 OpenAI APIキーを保存し、デモモードをOFFにする（マイク許可が必要）。
+
+### 評価結果 (Attempt 1) — 2026-12-10
+- 総合判定: PASS
+- 検証方法: python -m http.server 8830 + Python Playwright、page.clock。getUserMedia はスタブ、実接続はページ内 fetch 差し替え＋応答側 RTCPeerConnection のループバック。
+- 基準1（マイクON: getUserMedia 1回→POST 1回、質問対応の指示）: PASS
+- 基準2（NotAllowedError で POST 0回、テキストで続行）: PASS
+- 基準3（マイクのミュート/解除）: PASS
+- 基準4（input_transcript の連結、音声質問の吹き出し）: PASS
+- 基準5（output_transcript を回答吹き出しに、通常発話は吹き出しにしない）: PASS
+- 基準6（質疑中は進行しない、再開規則）: PASS
+- 基準7（説明の発話中の質問）: PASS
+- 基準8（音声デモの擬似回答、getUserMedia 0回）: PASS
+- 基準9（音声質疑をテキスト質問・次の説明の文脈に）: PASS
+- 基準10（一時停止中の質問は一時停止を維持）: PASS
+- 基準11（履歴・エクスポートで音声/テキストを区別、キー・画像・音声データなし）: PASS
+- 基準12（終了・モード切替・エラーでマイクのトラック停止）: PASS
+- 基準13（Sprint 1〜11 回帰、375px）: PASS
+- FAILの詳細: なし
+- 備考: 実 OpenAI サーバーと実マイク音声は未検証。
