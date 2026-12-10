@@ -1,6 +1,6 @@
 ---
 sprint: 10
-status: in_progress
+status: pass
 attempt: 1
 max_attempts: 3
 ---
@@ -37,3 +37,16 @@ max_attempts: 3
   - 説明開始前（未開始）に行った質問だけのセッションは履歴に保存しない（「説明を開始」で新しいセッションになるため）。「説明を終了」を押した場合は保存する。
   - 実API（モック）での読み上げは、デモと同じ経路（`speakThen`）のため個別確認は省略した。
 - アプリの起動方法: ビルド不要。`D:\dev\conversation_api\index.html` をブラウザで直接開く（`file://`）、または `D:\dev\conversation_api` で `python -m http.server 8000` を実行して `http://localhost:8000/` を開く。「利用モード」で「資料説明」を選び、`tests/fixtures/sample.pdf` 等を読み込んで、必要なら「説明を読み上げる」をONにして「説明を開始」。終了後は画面下部の「履歴」から再表示・エクスポートできる。
+
+### 評価結果 (Attempt 1) — 2026-12-10
+- 総合判定: PASS
+- 検証方法: python -m http.server 8795 で配信し Playwright で検証。speechSynthesis / SpeechSynthesisUtterance は addInitScript でスタブし、終了イベントはテスト側で発火。待ちは page.clock。実APIモード（Anthropic モック）でも読み上げを確認。
+- 基準1（読み上げ既定OFF、speak の本文一致・ja-JP、回答も読み上げ、OFFで呼ばれない）: PASS
+- 基準2（終了イベントまで進まない、一時停止・終了・質問送信で cancel）: PASS — 実APIモックでも確認
+- 基準3（speechSynthesis 非対応時の無効化と案内、説明・質疑は動作）: PASS
+- 基準4（履歴保存、種別・ファイル名・スライド数・発言数、リロード後も残る、終了後の質問で同じ項目を更新）: PASS
+- 基準5（履歴からの再表示が一致、Markdown/JSON エクスポート、APIキー非含有）: PASS
+- 基準6（localStorage に画像・ファイル中身なし、全モード回帰、375px）: PASS
+- Sprint 9 の変更（一時停止中の質問は回答後も一時停止を維持）: 意図どおり動作。一時停止していない場合の挙動は従来どおり。
+- FAILの詳細: なし
+- 改善提案（不合格理由ではない）: 実ブラウザで読み上げ終了イベントが来ない場合のタイムアウトは未実装。
