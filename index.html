@@ -1707,7 +1707,7 @@
   // ---- API呼び出し ----
   var REQUEST_TIMEOUT_MS = 90000;
 
-  function ApiError(message) { this.userMessage = message; }
+  function ApiError(message, status, detail) { this.userMessage = message; this.status = status || 0; this.detail = detail || ''; }
 
   function extractDetail(data) {
     if (!data) return '';
@@ -1815,8 +1815,8 @@
           return res.text().then(function (t) {
             var data = null;
             try { data = JSON.parse(t); } catch (e) { /* JSON以外 */ }
-            throw new ApiError(httpErrorMessage(res.status, extractDetail(data)));
-          }, function () { throw new ApiError(httpErrorMessage(res.status, '')); });
+            throw new ApiError(httpErrorMessage(res.status, extractDetail(data)), res.status, t);
+          }, function () { throw new ApiError(httpErrorMessage(res.status, ''), res.status); });
         }
         return res.json().then(null, function () {
           throw new ApiError('APIの応答を解釈できませんでした');
@@ -1838,6 +1838,64 @@
       });
   }
 
+  // 資料説明用: スライドの枚数だけ通信するため、一時的な失敗（通信断・429・5xx）は自動で再送する。
+  // 最後の1回は、ページ画像が原因（サイズ制限・社内プロキシなど）の場合に備えて、画像なしの内容（req.promptNoImage）で送る。
+  // 401/403・利用枠の不足・90秒のタイムアウトのように、再送しても直らない・待たせすぎるものは再送しない。
+  var RETRY_WAIT_MS = [1000, 4000];
+  var RETRY_WAIT_429_MS = [5000, 20000];
+
+  function generateWithRetry(cfg, req, ctrl) {
+    var total = RETRY_WAIT_MS.length + 1;
+
+    function wait(ms) {
+      return new Promise(function (resolve, reject) {
+        if (ctrl.signal.aborted) { reject(new ApiError('中断しました')); return; }
+        var tid = setTimeout(function () { ctrl.signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+        function onAbort() { clearTimeout(tid); reject(new ApiError('中断しました')); }
+        ctrl.signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+
+    function attempt(i, prompt, noImage) {
+      var one = new AbortController(), timedOut = false, started = Date.now();
+      function onAbort() { one.abort(); }
+      if (ctrl.signal.aborted) one.abort();
+      ctrl.signal.addEventListener('abort', onAbort, { once: true });
+      var tid = setTimeout(function () { timedOut = true; one.abort(); }, REQUEST_TIMEOUT_MS);
+      function done() { clearTimeout(tid); ctrl.signal.removeEventListener('abort', onAbort); }
+      return callApi(cfg, req.model, prompt, req.maxTokens, one.signal).then(function (t) {
+        done();
+        if (noImage && req.onNoImage) req.onNoImage();
+        return t;
+      }, function (err) {
+        done();
+        if (ctrl.signal.aborted) throw err instanceof ApiError ? err : new ApiError('中断しました');
+        if (timedOut) throw new ApiError('接続できません（応答がタイムアウトしました）。ネットワークを確認して再試行してください。');
+        var network = !(err instanceof ApiError);
+        var status = network ? 0 : err.status;
+        var info = '[' + (i + 1) + '回目] ' + (network ? (err && err.message ? err.message : String(err)) : 'HTTP ' + status) +
+          ' / 送信 約' + Math.round(JSON.stringify(prompt).length / 1024) + 'KB / ' + ((Date.now() - started) / 1000).toFixed(1) + '秒 / ページ画像' + (hasImage(prompt) ? 'あり' : 'なし');
+        if (window.console && console.warn) console.warn('[AI Talk Arena] 説明文の生成に失敗', info);
+        var retryable = network || status >= 500 || (status === 413 && !!req.promptNoImage && !noImage) || (status === 429 && !/insufficient_quota|billing/i.test(err.detail));
+        if (retryable && i + 1 < total) {
+          if (req.onRetry) req.onRetry(i + 2, total, status);
+          return wait((status === 429 ? RETRY_WAIT_429_MS : RETRY_WAIT_MS)[i]).then(function () {
+            var drop = !!req.promptNoImage && status !== 429 && (i + 2 === total || status === 413);
+            return attempt(i + 1, drop ? req.promptNoImage : prompt, drop || noImage);
+          });
+        }
+        var tried = i > 0 ? '（' + (i + 1) + '回試しました）' : '';
+        if (network) throw new ApiError('接続できません' + tried + '。ネットワーク接続' + (cfg.fixedModel || cfg.provider === 'anthropic' ? '' : 'やベースURL') + 'を確認してください。\n詳細: ' + info);
+        throw i > 0 ? new ApiError(err.userMessage + tried, status, err.detail) : err;
+      });
+    }
+    return attempt(0, req.prompt, false);
+  }
+
+  function hasImage(prompt) {
+    return prompt.messages.some(function (m) { return Array.isArray(m.content); });
+  }
+
   // req: { demoText: デモ時の本文, delay: デモの擬似待ち(ms), prompt: APIプロンプト, model: 使用モデル, maxTokens }
   // holder: デモの擬似待ちタイマーを保持するオブジェクト（省略時は state。中断時にこの timer を clearTimeout する）
   function generate(session, req, ctrl, holder) {
@@ -1851,6 +1909,7 @@
         }, req.delay);
       });
     }
+    if (req.retry) return generateWithRetry(cfg, req, ctrl);
     var timedOut = false;
     var tid = setTimeout(function () { timedOut = true; ctrl.abort(); }, REQUEST_TIMEOUT_MS);
     return callApi(cfg, req.model, req.prompt, req.maxTokens, ctrl.signal).then(function (t) {
@@ -4864,6 +4923,10 @@
   }
 
   // スライド n の説明を開始する（生成中のものがあれば中断する）
+  function retryStatusText(what, k, total, status) {
+    return what + (status === 429 ? ': OpenAI/API の利用制限に達したため、少し待って再送します' : ': 通信に失敗したため、自動で再送しています') + '（' + k + '/' + total + '回目）…';
+  }
+
   function explainSlide(n) {
     var s = explain.session, doc = docs.doc;
     if (!s || !doc || n < 1 || n > s.total) return;
@@ -4904,6 +4967,10 @@
         demoText: demoExplanation(sp, doc, n, s.total),
         delay: demoDelay(n),
         prompt: cfg.demo ? null : buildExplainPrompt(s, doc, n, img),
+        retry: true,
+        promptNoImage: !cfg.demo && img && hasText ? buildExplainPrompt(s, doc, n, null) : null,
+        onRetry: function (k, total, status) { if (explain.gen === gen) setExplainStatus(retryStatusText(slideLabel(n, s.total) + ' の説明', k, total, status)); },
+        onNoImage: function () { if (explain.gen === gen) addNotice(slideLabel(n, s.total) + ' は、ページ画像を送信できなかったため、抽出テキストだけで説明します'); },
         model: (!cfg.fixedModel && sp.model) || cfg.model,
         maxTokens: 1024
       };
@@ -5060,6 +5127,10 @@
         demoText: demoAnswer(sp, doc, n, s.total, q.text),
         delay: demoDelay(n + 3),
         prompt: cfg.demo ? null : buildAnswerPrompt({ speaker: s.speaker, total: s.total, fileName: s.fileName, history: s.history, cfg: cfg }, doc, n, q.text, img, q.entry),
+        retry: true,
+        promptNoImage: !cfg.demo && img && slideHasText(doc, doc.slides[n - 1]) ? buildAnswerPrompt({ speaker: s.speaker, total: s.total, fileName: s.fileName, history: s.history, cfg: cfg }, doc, n, q.text, null, q.entry) : null,
+        onRetry: function (k, total, status) { if (explain.gen === gen) setExplainStatus(retryStatusText(slideLabel(n, s.total) + ' の回答', k, total, status)); },
+        onNoImage: function () { if (explain.gen === gen) addNotice(slideLabel(n, s.total) + ' のページ画像を送信できなかったため、抽出テキストだけで回答します'); },
         model: (!cfg.fixedModel && sp.model) || cfg.model,
         maxTokens: 1024
       };
