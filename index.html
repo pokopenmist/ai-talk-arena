@@ -4581,7 +4581,7 @@
   //    中断したリクエストの結果は gen の同一性チェック（explain.gen !== gen）で破棄され、ログには追加されない。
   //  - 説明の完了は session.completed[n] に記録する。再開位置は explainResumeSlide()（完了済みなら次のスライド、未完了なら自身）。
   var EXPLAIN_WAIT_MS = 3000; // 自動で次へ進むまでの待ち時間
-  var EXPLAIN_WAIT_READY_MS = 500; // 原稿が用意済みで、音声で説明しているときの待ち時間（音の終わりを確かめた後の間）
+  var EXPLAIN_WAIT_READY_MS = 50; // 原稿が用意済みで、音声で説明しているときの待ち時間（音の終わりを確かめた後の間）
   function explainWaitMs() {
     var s = explain.session;
     var voiced = curEngine() === 'live' ? dlive.active : els.explainSpeak.checked;
@@ -5924,7 +5924,13 @@
   function onDocOutputDelta(ev) {
     dlive.speaking = true;
     if (dlive.quietTimer) clearTimeout(dlive.quietTimer);
-    dlive.quietTimer = setTimeout(onDocQuiet, DOC_QUIET_MS);
+    if (dlive.wait) {
+      dlive.wait.said = (dlive.wait.said || '') + ev.delta;
+      if (typeof ev.start_ms === 'number' && dlive.wait.startMs === undefined) dlive.wait.startMs = ev.start_ms;
+      if (typeof ev.end_ms === 'number') dlive.wait.endMs = ev.end_ms;
+    }
+    // 実接続では、この後に音が止まったことを確かめる（finishAfterAudio）ため、文字起こしの途切れは短く見てよい
+    dlive.quietTimer = setTimeout(onDocQuiet, dlive.wait && dlive.pc && !dlive.demo && !dlive.vq ? speechEndRule(dlive.wait).quiet : DOC_QUIET_MS);
     if (dlive.vq) appendVoiceAnswer(dlive.vq, ev.delta);
     var w = dlive.wait;
     if (w) w.audioToken = null; // 話が続いているので、音の終わりの確認をやり直す
@@ -5938,7 +5944,25 @@
   }
 
   // 文字起こしは実際の音声より先に届くことがあるため、受信音声が無音になったのを確かめてから発話完了とする（話の途中でページを変えない）
-  var AUDIO_POLL_MS = 300, AUDIO_SILENT_MS = 900, AUDIO_WAIT_MIN_MS = 5000;
+  // 待ち時間は、原稿をどこまで話したかで変える。最後まで話していればすぐ次へ進み、途中なら文と文の間の沈黙と区別できるよう長めに待つ。
+  //  quiet: 文字起こしが途切れてから音の確認を始めるまで / silent: 無音がこの時間続いたら話し終わりとみなす
+  var AUDIO_POLL_MS = 100, AUDIO_WAIT_MIN_MS = 5000;
+  var SPEECH_END = { done: { quiet: 200, silent: 350 }, near: { quiet: 700, silent: 700 }, mid: { quiet: 1300, silent: 900 } };
+  function normSpeech(t) { return t.replace(/[\s、。，．,.!！?？・「」『』（）()…ー\-]/g, ''); }
+  function speechEndRule(w) {
+    var script = normSpeech(w.text), said = normSpeech(w.said || '');
+    if (!script) return SPEECH_END.mid;
+    var ratio = said.length / script.length, tail = script.slice(-6);
+    if (ratio >= 0.8 && said.slice(-12).indexOf(tail) >= 0) return SPEECH_END.done; // 原稿の末尾まで話した
+    return ratio >= 0.95 ? SPEECH_END.near : SPEECH_END.mid;
+  }
+  // 文字起こしは音声より先に届くことがあるため、話し終わるはずの時刻より前は、最後まで届いていても長めの無音を待つ
+  function silentNeeded(w, est) {
+    var span = w.endMs > w.startMs ? w.endMs - w.startMs : 0;
+    var least = span ? Math.max(span, est * 0.6) : est * 0.8;
+    return Date.now() - w.firstDeltaAt >= least ? speechEndRule(w).silent : SPEECH_END.mid.silent;
+  }
+
   function finishAfterAudio(w) {
     var est = w.text.length / 6 * 1000; // 話し終わるまでの見積もり（日本語は1秒に約6文字）
     // 雑音などで無音と判定できないときの上限。ゆっくり話した場合も切らないよう、見積もりの1.6倍まで待つ
@@ -5958,9 +5982,9 @@
           return;
         }
         var now = Date.now();
-        if (last !== null && e - last < 0.000005) { if (!silentSince) silentSince = now; } else silentSince = 0;
+        if (last !== null && e - last < 0.0000017) { if (!silentSince) silentSince = now; } else silentSince = 0;
         last = e;
-        if ((silentSince && now - silentSince >= AUDIO_SILENT_MS) || now > limit) finish();
+        if ((silentSince && now - silentSince >= silentNeeded(w, est)) || now > limit) finish();
         else setTimeout(poll, AUDIO_POLL_MS);
       });
     }
