@@ -319,6 +319,25 @@
   .doc-main-label { font-weight: bold; margin-bottom: 6px; }
   .doc-visual { background: #e9ecef; border: 1px solid var(--border); border-radius: 6px; padding: 6px; text-align: center; }
   .doc-visual canvas { max-width: 100%; height: auto; background: #fff; }
+  /* 資料説明モードでは画面幅いっぱいを使い、スライドを大きく表示する */
+  body.doc-mode main { max-width: 2200px; grid-template-columns: minmax(270px, 330px) minmax(0, 1fr); }
+  body.doc-mode .doc-grid { grid-template-columns: 112px minmax(0, 1fr); }
+  body.doc-mode .doc-thumbs { max-height: 84vh; }
+  .doc-stage { min-width: 0; }
+  .doc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+  .doc-bar button { padding: 7px 14px; }
+  .doc-bar .doc-bar-status { flex: 1 1 200px; font-size: 0.9rem; color: var(--muted); }
+  .doc-stage:fullscreen { background: #111; display: flex; flex-direction: column; padding: 8px; }
+  .doc-stage:fullscreen .doc-visual { flex: 1 1 auto; min-height: 0; background: #111; border: 0; display: flex; align-items: center; justify-content: center; }
+  .doc-stage:fullscreen .doc-bar { flex: 0 0 auto; }
+  .doc-stage:fullscreen .doc-bar-status { color: #ddd; }
+  .prep-box { margin: 10px 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+  .prep-box progress { width: 100%; height: 14px; }
+  .prep-box[hidden], .doc-script-box[hidden], .doc-bar [hidden] { display: none; }
+  #prep-error { white-space: pre-line; }
+  .doc-script-box { margin-top: 10px; padding: 8px 10px; border: 1px solid #74c0fc; border-radius: 6px; background: #f1f8ff; }
+  .doc-script-box h3 { margin: 0 0 6px; font-size: 0.92rem; color: #1864ab; }
+  #doc-script { white-space: pre-wrap; overflow-wrap: anywhere; }
   .doc-text-box { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
   .doc-text-box h3 { margin: 0 0 6px; font-size: 0.92rem; color: var(--muted); }
   .doc-text-box h4 { margin: 8px 0 2px; font-size: 0.85rem; color: #1864ab; }
@@ -359,7 +378,8 @@
   .bubble.question .qa-label { background: #e3fafc; color: #0b7285; border-color: #99e9f2; }
   #explain-jump[aria-invalid="true"] { border-color: var(--danger); }
   @media (max-width: 760px) {
-    .doc-grid { grid-template-columns: minmax(0, 1fr); }
+    body.doc-mode main { grid-template-columns: minmax(0, 1fr); }
+    .doc-grid, body.doc-mode .doc-grid { grid-template-columns: minmax(0, 1fr); }
     .doc-thumbs { flex-direction: row; max-height: none; overflow-x: auto; overflow-y: hidden; }
     .doc-thumb { width: 130px; flex: 0 0 130px; }
   }
@@ -465,7 +485,7 @@
     </div>
 
     <div id="doc-controls" class="doc-box" hidden>
-      <div class="hint" style="margin-top:0;">PDF（.pdf）または PowerPoint（.pptx）を読み込みます。ファイルはブラウザ内でのみ解析され、サーバーへは送信されません。</div>
+      <div class="hint" style="margin-top:0;">PDF（.pdf）または PowerPoint（.pptx）を読み込みます。ファイルの解析はブラウザ内で行います。実際のAPIを使う場合、原稿の作成のため、各ページのテキスト（「ページ画像もAIに送る」がONならページ画像も）が、設定したAI（OpenAI / Anthropic など）へ送信されます。</div>
       <div class="doc-pick-row">
         <button type="button" id="doc-pick">資料ファイルを選択</button>
         <input type="file" id="doc-file" class="doc-file-input" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" aria-label="資料ファイル（PDF または PPTX）" tabindex="-1">
@@ -491,6 +511,12 @@
           <label for="explain-image" style="margin:0;">ページ画像もAIに送る</label>
         </div>
         <div class="hint">PDF のときだけ有効です。実際のAPI利用時、現在のページの画像（1枚）を説明の根拠として送信します（デモモードでは送信しません）。</div>
+
+        <div class="check-row">
+          <input type="checkbox" id="prep-enabled" checked>
+          <label for="prep-enabled" style="margin:0;">全ページの原稿を先に作る</label>
+        </div>
+        <div class="hint">ONのときは、資料を読み込むとすぐに全ページの原稿を作り、完成後は待ち時間なしで続けて説明します。OFFのときは、1ページずつ作りながら説明します。</div>
 
         <label for="explain-engine">音声エンジン</label>
         <select id="explain-engine">
@@ -551,6 +577,15 @@
           <button type="button" id="explain-jump-btn" class="secondary" disabled>ジャンプ</button>
         </div>
 
+        <div class="prep-box" id="prep-box" hidden>
+          <div id="prep-text" role="status"></div>
+          <progress id="prep-bar" max="1" value="0"></progress>
+          <div class="error" id="prep-error" role="alert" hidden></div>
+          <div class="buttons" style="margin-top:6px;">
+            <button type="button" id="prep-go">原稿を作成</button>
+            <button type="button" id="prep-stop" class="secondary" hidden>作成を中止</button>
+          </div>
+        </div>
         <div class="error" id="explain-error" role="alert" hidden></div>
         <div class="buttons" style="margin-top:8px;">
           <button type="button" id="explain-retry" class="secondary" hidden>再試行</button>
@@ -714,7 +749,18 @@
         <div class="doc-thumbs" id="doc-thumbs" aria-label="スライド一覧"></div>
         <div class="doc-main" id="doc-main" data-slide="" data-kind="">
           <div class="doc-main-label" id="doc-main-label"></div>
-          <div class="doc-visual" id="doc-visual"><canvas id="doc-canvas" width="1" height="1"></canvas></div>
+          <div class="doc-stage" id="doc-stage">
+            <div class="doc-visual" id="doc-visual"><canvas id="doc-canvas" width="1" height="1"></canvas></div>
+            <div class="doc-bar" role="group" aria-label="説明の操作">
+              <button type="button" id="bar-start">説明を開始</button>
+              <button type="button" id="bar-pause" class="secondary">一時停止</button>
+              <button type="button" id="bar-prev" class="secondary">前へ</button>
+              <button type="button" id="bar-next" class="secondary">次へ</button>
+              <button type="button" id="bar-full" class="secondary">全画面で表示</button>
+              <span class="doc-bar-status" id="bar-status"></span>
+            </div>
+          </div>
+          <div class="doc-script-box" id="doc-script-box" hidden><h3>このページの原稿</h3><div id="doc-script"></div></div>
           <div class="doc-text-box" id="doc-text-box"><h3>抽出テキスト</h3><div id="doc-text"></div></div>
         </div>
       </div>
@@ -932,6 +978,12 @@
     explainLiveElapsed: document.getElementById('explain-live-elapsed'),
     explainLiveCost: document.getElementById('explain-live-cost'),
     explainLiveError: document.getElementById('explain-live-error'),
+    prepEnabled: document.getElementById('prep-enabled'), prepBox: document.getElementById('prep-box'),
+    prepText: document.getElementById('prep-text'), prepBar: document.getElementById('prep-bar'), prepError: document.getElementById('prep-error'),
+    prepGo: document.getElementById('prep-go'), prepStop: document.getElementById('prep-stop'),
+    docStage: document.getElementById('doc-stage'), docScriptBox: document.getElementById('doc-script-box'), docScript: document.getElementById('doc-script'),
+    barStart: document.getElementById('bar-start'), barPause: document.getElementById('bar-pause'), barPrev: document.getElementById('bar-prev'),
+    barNext: document.getElementById('bar-next'), barFull: document.getElementById('bar-full'), barStatus: document.getElementById('bar-status'),
     explainLiveNotice: document.getElementById('explain-live-notice'),
     explainLiveNoticeText: document.getElementById('explain-live-notice-text'),
     explainLiveNoticeBtn: document.getElementById('explain-live-notice-btn'),
@@ -1056,7 +1108,7 @@
     return { provider: 'anthropic', apiKey: '', model: PROVIDERS.anthropic.model, baseUrl: PROVIDERS.openai.baseUrl, demo: null,
              voiceKey: '', voiceModel: DEFAULT_VOICE_MODEL, voice: DEFAULT_VOICE,
              duelVoiceA: DUEL_DEFAULT_VOICES.A, duelVoiceB: DUEL_DEFAULT_VOICES.B,
-             docEngine: 'browser', docVoice: DEFAULT_VOICE, docMic: false };
+             docEngine: 'browser', docVoice: DEFAULT_VOICE, docMic: false, docPrep: true };
   }
 
   function loadSettings() {
@@ -1080,6 +1132,7 @@
           if (o.docEngine === 'browser' || o.docEngine === 'live') s.docEngine = o.docEngine;
           if (VOICE_NAMES.indexOf(o.docVoice) >= 0) s.docVoice = o.docVoice;
           if (o.docMic === true || o.docMic === false) s.docMic = o.docMic;
+          if (o.docPrep === true || o.docPrep === false) s.docPrep = o.docPrep;
         }
       } catch (e) { /* 壊れたデータは無視して既定値を使う */ }
     }
@@ -1274,6 +1327,7 @@
     fillSettingsForm();
     updateBadge();
     setSettingsMsg('設定を保存しました');
+    autoPrep(); // キーの保存で原稿を作れるようになった場合
   });
 
   els.toggleVoiceKey.addEventListener('click', function () {
@@ -2821,6 +2875,9 @@
     els.appModeDocLabel.classList.toggle('on', next === 'doc');
     els.docControls.hidden = next !== 'doc';
     els.docViewer.hidden = next !== 'doc';
+    document.body.classList.toggle('doc-mode', next === 'doc');
+    if (next !== 'doc') prep.startWhenReady = false; // 離れている間に説明が始まらないようにする
+    else if (docs.doc) { updatePrepUi(); selectSlide(docs.selected || 1); } // 表示幅に合わせて描き直す
     els.themeBlock.hidden = next === 'doc';
     els.appModeTextLabel.classList.toggle('on', next === 'text');
     els.appModeVoiceLabel.classList.toggle('on', next === 'voice');
@@ -3995,6 +4052,8 @@
     docs.renderToken += 1;
     if (docs.renderTask) { try { docs.renderTask.cancel(); } catch (e) { /* 無視 */ } docs.renderTask = null; }
     var d = docs.doc;
+    cancelPrep();
+    prep.state = 'idle'; prep.sig = ''; prep.error = ''; prep.done = 0;
     docs.doc = null;
     docs.selected = 0;
     if (d && d.pdf) { try { d.pdf.destroy(); } catch (e) { /* 無視 */ } }
@@ -4059,6 +4118,7 @@
     });
     selectSlide(1);
     updateExplainUi();
+    autoPrep();
   }
 
   function addTextSection(parent, heading, text) {
@@ -4102,15 +4162,29 @@
     for (var i = 0; i < thumbs.length; i++) {
       var on = Number(thumbs[i].getAttribute('data-slide')) === n;
       thumbs[i].classList.toggle('selected', on);
-      if (on) thumbs[i].setAttribute('aria-current', 'true'); else thumbs[i].removeAttribute('aria-current');
+      if (on) {
+        thumbs[i].setAttribute('aria-current', 'true');
+        var tb = els.docThumbs; // 一覧の中だけをスクロールする（ページ全体は動かさない）
+        tb.scrollTop = thumbs[i].offsetTop - tb.offsetTop - (tb.clientHeight - thumbs[i].offsetHeight) / 2;
+        tb.scrollLeft = thumbs[i].offsetLeft - tb.offsetLeft - (tb.clientWidth - thumbs[i].offsetWidth) / 2;
+      } else thumbs[i].removeAttribute('aria-current');
     }
     els.docMain.setAttribute('data-slide', String(n));
     els.docMainLabel.textContent = 'スライド ' + n + ' / ' + doc.slides.length;
     renderDocText(doc, sl);
+    updateScriptView();
     if (doc.kind === 'pdf') renderPdfMain(doc, n);
   }
 
   // 大きい表示: まずサムネイルを拡大した仮画像を即時に出し、高解像度の描画が終わったら差し替える
+  // スライドを表示できる最大の幅（CSSピクセル）。画面の高さにも収まるようにする
+  function slideCssWidth(aspect) {
+    var full = document.fullscreenElement === els.docStage;
+    var w = (els.docVisual.clientWidth || 800) - 14;
+    var h = full ? els.docVisual.clientHeight - 14 : window.innerHeight * 0.84;
+    return Math.max(240, Math.floor(Math.min(w, Math.max(200, h) * aspect)));
+  }
+
   function renderPdfMain(doc, n) {
     var token = ++docs.renderToken;
     if (docs.renderTask) { try { docs.renderTask.cancel(); } catch (e) { /* 無視 */ } docs.renderTask = null; }
@@ -4120,6 +4194,7 @@
     ph.id = 'doc-canvas';
     ph.width = th ? th.width : 1; ph.height = th ? th.height : 1;
     ph.setAttribute('data-slide', String(n));
+    if (th && th.height) ph.style.width = slideCssWidth(th.width / th.height) + 'px'; // 差し替え前後で大きさが変わらないようにする
     if (th) { try { ph.getContext('2d').drawImage(th, 0, 0); } catch (e) { /* 無視 */ } }
     els.docVisual.innerHTML = '';
     els.docVisual.appendChild(ph);
@@ -4127,7 +4202,7 @@
     doc.pdf.getPage(n).then(function (page) {
       if (token !== docs.renderToken) return null;
       var base = page.getViewport({ scale: 1 });
-      var cssW = Math.max(300, Math.min((els.docVisual.clientWidth || 800) - 14, 1000));
+      var cssW = slideCssWidth(base.width / base.height);
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
       var scale = (cssW * dpr) / base.width;
       scale = Math.min(scale, 4096 / base.height);
@@ -4136,6 +4211,7 @@
       cv.id = 'doc-canvas';
       cv.width = Math.max(1, Math.floor(vp.width));
       cv.height = Math.max(1, Math.floor(vp.height));
+      cv.style.width = cssW + 'px';
       cv.setAttribute('data-slide', String(n));
       var task = page.render({ canvasContext: cv.getContext('2d'), viewport: vp, background: '#ffffff' });
       docs.renderTask = task;
@@ -4467,6 +4543,12 @@
   //    中断したリクエストの結果は gen の同一性チェック（explain.gen !== gen）で破棄され、ログには追加されない。
   //  - 説明の完了は session.completed[n] に記録する。再開位置は explainResumeSlide()（完了済みなら次のスライド、未完了なら自身）。
   var EXPLAIN_WAIT_MS = 3000; // 自動で次へ進むまでの待ち時間
+  var EXPLAIN_WAIT_READY_MS = 500; // 原稿が用意済みで、音声で説明しているときの待ち時間（音の終わりを確かめた後の間）
+  function explainWaitMs() {
+    var s = explain.session;
+    var voiced = curEngine() === 'live' ? dlive.active : els.explainSpeak.checked;
+    return s && s.scripts && voiced ? EXPLAIN_WAIT_READY_MS : EXPLAIN_WAIT_MS;
+  }
   var EXPLAIN_MSG = {
     noTextRowPdf: 'このスライドには説明に使えるテキストがありません（「ページ画像もAIに送る」をONにしてください）',
     noTextRow: 'このスライドには説明に使えるテキストがありません',
@@ -4489,7 +4571,7 @@
     explain.qaFailed = null; // 表示中のエラー（と再試行の対象）を消す
     els.explainJump.removeAttribute('aria-invalid');
   }
-  function setExplainStatus(msg) { els.explainStatus.textContent = msg; }
+  function setExplainStatus(msg) { els.explainStatus.textContent = msg; els.barStatus.textContent = msg; }
   function slideLabel(n, total) { return 'スライド ' + n + '/' + total; }
   function explainTotal() { return explain.session ? explain.session.total : (docs.doc ? docs.doc.slides.length : 0); }
 
@@ -4571,7 +4653,8 @@
   }
 
   // ---- プロンプト ----
-  function buildExplainPrompt(s, doc, n, img) {
+  // whole: 全ページの原稿を先に作る場合 true（前の説明がまだ無いため、代わりに前後のスライドの内容を渡す）
+  function buildExplainPrompt(s, doc, n, img, whole) {
     var sp = s.speaker, total = s.total, sl = doc.slides[n - 1];
     var label = slideLabel(n, total);
     var system = 'あなたは「' + sp.name + '」という名前のAIキャラクターとして、資料（スライド）を聞き手にわかりやすく説明する説明役を務めます。\n' +
@@ -4589,6 +4672,10 @@
       '【資料全体の概要（各スライドの抽出テキストの先頭部分）】\n' + buildOverview(doc) + '\n\n' +
       (hist ? '【これまでの説明】\n' + hist + '\n\n' : '') +
       (qh ? '【これまでの質疑】\n' + qh + '\n\n' : '') +
+      (whole ? '【前後のスライド（話のつながりの参考。内容の説明はしない）】\n' +
+        '前: ' + (n > 1 ? slideBrief(doc, doc.slides[n - 2], 200) : '（なし。このスライドが最初）') + '\n' +
+        '次: ' + (n < total ? slideBrief(doc, doc.slides[n], 200) : '（なし。このスライドが最後）') + '\n\n' +
+        '【原稿の条件】\n全スライドの原稿を続けて読み上げます。あいさつや自己紹介は最初のスライドだけ、締めの言葉は最後のスライドだけにし、それ以外は前のスライドから自然に続く話し言葉で始めてください。\n\n' : '') +
       '【現在のスライド】' + label + '\n' +
       '【抽出テキスト】\n' + (has ? slideTextBlock(doc, sl) : EXPLAIN_MSG.noTextDemo + '（添付のページ画像を根拠に説明してください）') + '\n\n' +
       (img ? '現在のスライドのページ画像を添付しています。\n' : '') +
@@ -4798,7 +4885,8 @@
     var locked = running || answering;
     var nav = canNavigate();
     var total = explainTotal();
-    els.explainStart.disabled = !doc || locked;
+    els.explainStart.disabled = !doc || locked || prep.startWhenReady;
+    els.prepEnabled.disabled = locked;
     els.explainPause.disabled = !running || !!explain.stalled || answering || !!explain.qaFailed || explain.awaitContinue;
     els.explainPause.textContent = explain.paused ? '再開' : '一時停止';
     els.explainPause.setAttribute('aria-pressed', explain.paused ? 'true' : 'false');
@@ -4810,6 +4898,7 @@
     updateJumpBtn();
     els.explainSpeaker.disabled = locked;
     els.explainImage.disabled = !doc || doc.kind !== 'pdf';
+    updatePrepUi();
     updateSpeakUi();
     updateDocLiveUi();
     // 説明の進行中は、ファイルの読み込みを無効化する
@@ -4892,7 +4981,7 @@
     };
   }
 
-  function startExplain() {
+  function startExplain(fromPrep) {
     if (isBusy()) return;
     var doc = docs.doc;
     if (!doc) return;
@@ -4906,6 +4995,17 @@
     var idx = Number(els.explainSpeaker.value) || 0;
     var p = participants[idx] || participants[0];
     if (!p.name.trim()) { showExplainError('説明役の名前を入力してください'); return; }
+    var usePrep = els.prepEnabled.checked;
+    if (usePrep) {
+      var same = prep.sig === prepSig(cfg, p);
+      // fromPrep: 原稿の作成が終わった直後。一部のページが失敗していても、そのページは説明時に作り直す
+      if (!(same && (prep.state === 'ready' || (fromPrep === true && prep.state === 'partial')))) {
+        prep.startWhenReady = true;
+        if (!(same && prep.state === 'running')) beginPrep(cfg, p, same);
+        else updatePrepUi();
+        return;
+      }
+    }
     cancelSpeech();
     cancelExplainGen();
     clearExplainWait();
@@ -4914,6 +5014,7 @@
     explain.qa = null;
     explain.awaitContinue = false;
     newExplainSession(doc, cfg, idx, p);
+    explain.session.scripts = usePrep ? doc.scripts : null;
     explain.phase = 'running';
     explain.paused = false;
     explain.stalled = null;
@@ -4923,6 +5024,190 @@
   }
 
   // スライド n の説明を開始する（生成中のものがあれば中断する）
+  // ==== 全ページの原稿を先に作る ====
+  // 資料を読み込むと全ページの原稿を doc.scripts[n] = { text, empty } に作り、説明中はそれを使う（ページごとの生成待ちをなくす）。
+  // sig: 原稿の内容を左右する設定（接続先・モデル・説明役・画像の有無）。変わっていたら開始時に作り直す。
+  var PREP_PARALLEL = 3;      // 同時に作成するページ数
+  var PREP_MAX_FAILS = 3;     // この回数続けて失敗したら、全体を止める
+  var prep = { state: 'idle', runId: 0, sig: '', demo: false, done: 0, total: 0, error: '', failed: [], startWhenReady: false, ctrl: null, note: '' };
+
+  function prepSpeaker() { return participants[Number(els.explainSpeaker.value) || 0] || participants[0]; }
+  function prepSig(cfg, p) {
+    return JSON.stringify([cfg.demo, cfg.provider, cfg.baseUrl, (!cfg.fixedModel && (p.model || '').trim()) || cfg.model, p.name.trim(), p.persona,
+      !!(docs.doc && docs.doc.kind === 'pdf' && !cfg.demo && els.explainImage.checked)]);
+  }
+
+  // 資料の読み込み後や、設定の変更で作成できるようになったときに自動で始める。作成済みの原稿は、デモから実APIに変わった場合を除き自動では作り直さない
+  function autoPrep() {
+    if (!docs.doc || app.mode !== 'doc' || !els.prepEnabled.checked || explainLocked()) { updatePrepUi(); return; }
+    var cfg = getRunConfig(), p = prepSpeaker();
+    if (cfg.error || !p.name.trim()) { updatePrepUi(); return; }
+    if (prep.state === 'idle' || prep.state === 'error' || (prep.demo && !cfg.demo)) beginPrep(cfg, p, prep.sig === prepSig(cfg, p));
+    else updatePrepUi();
+  }
+
+  function cancelPrep() {
+    prep.runId += 1;
+    prep.startWhenReady = false;
+    if (prep.ctrl) { try { prep.ctrl.abort(); } catch (e) { /* 無視 */ } prep.ctrl = null; }
+  }
+
+  function stopPrep() {
+    var was = prep.state === 'running';
+    cancelPrep();
+    if (was) prep.state = 'stopped';
+    updateExplainUi();
+  }
+
+  // 作成中に説明役や「ページ画像もAIに送る」が変わったら、残りを古い設定のまま送らないよう、すぐに止めて作り直す
+  function onPrepInputChange() {
+    if (prep.state === 'running') {
+      var cfg = getRunConfig(), p = prepSpeaker(), want = prep.startWhenReady;
+      stopPrep();
+      if (!cfg.error && p.name.trim()) { prep.startWhenReady = want; beginPrep(cfg, p, false); return; }
+    }
+    updateExplainUi();
+  }
+
+  // 「原稿を作成」「続きから作成」「作り直す」
+  function onPrepGo() {
+    if (explainLocked() || prep.state === 'running') return;
+    clearExplainError();
+    var cfg = getRunConfig(), p = prepSpeaker();
+    if (cfg.error) { showExplainError(cfg.error); return; }
+    if (!p.name.trim()) { showExplainError('説明役の名前を入力してください'); return; }
+    beginPrep(cfg, p, prep.state !== 'ready' && prep.sig === prepSig(cfg, p));
+  }
+
+  // keep: 作成済みのページを残し、足りないページだけを作る
+  function beginPrep(cfg, p, keep) {
+    var doc = docs.doc, wantStart = prep.startWhenReady;
+    if (!doc) return;
+    cancelPrep();
+    prep.startWhenReady = wantStart;
+    if (!keep || !doc.scripts) doc.scripts = {};
+    var runId = prep.runId, total = doc.slides.length, scripts = doc.scripts;
+    var s = { speaker: { name: p.name.trim(), persona: p.persona, model: (p.model || '').trim() }, total: total, fileName: doc.fileName, history: [], cfg: cfg };
+    var wantImage = !cfg.demo && doc.kind === 'pdf' && els.explainImage.checked;
+    var queue = [], fails = 0, active = 0;
+    for (var i = 1; i <= total; i++) if (!scripts[i]) queue.push(i);
+    prep.state = 'running'; prep.sig = prepSig(cfg, p); prep.demo = !!cfg.demo; prep.total = total;
+    prep.done = total - queue.length; prep.error = ''; prep.failed = []; prep.note = '';
+    prep.ctrl = new AbortController();
+    var ctrl = prep.ctrl;
+    function alive() { return prep.runId === runId; }
+
+    function make(n) {
+      var sl = doc.slides[n - 1], hasText = slideHasText(doc, sl);
+      if (cfg.demo) return Promise.resolve({ text: demoExplanation(s.speaker, doc, n, total), empty: false });
+      if (!hasText && !wantImage) return Promise.resolve({ text: doc.kind === 'pdf' ? EXPLAIN_MSG.noTextRowPdf : EXPLAIN_MSG.noTextRow, empty: true });
+      return (wantImage ? slideImage(doc, n) : Promise.resolve(null)).then(function (img) {
+        if (!alive()) return null;
+        if (wantImage && !img && !hasText) throw new ApiError(EXPLAIN_MSG.noImage);
+        return generateWithRetry(cfg, {
+          model: (!cfg.fixedModel && s.speaker.model) || cfg.model,
+          maxTokens: 1024,
+          prompt: buildExplainPrompt(s, doc, n, img, true),
+          promptNoImage: img && hasText ? buildExplainPrompt(s, doc, n, null, true) : null,
+          onRetry: function (k, t, status) { if (alive()) { prep.note = retryStatusText(slideLabel(n, total), k, t, status); updatePrepUi(); } }
+        }, ctrl);
+      }).then(function (text) { return text === null ? null : { text: text, empty: false }; });
+    }
+
+    function pump() {
+      if (!alive()) return;
+      while (active < PREP_PARALLEL && queue.length) run(queue.shift());
+      if (!active && !queue.length) finish();
+    }
+    function run(n) {
+      active += 1;
+      make(n).then(function (r) {
+        if (!alive() || !r) return;
+        active -= 1; fails = 0;
+        scripts[n] = r;
+        prep.done += 1; prep.note = '';
+        if (docs.selected === n) updateScriptView();
+        updatePrepUi();
+        pump();
+      }, function (err) {
+        if (!alive()) return;
+        active -= 1; fails += 1;
+        prep.failed.push(n);
+        prep.error = slideLabel(n, total) + ' の原稿を作成できませんでした: ' + errorText(err);
+        var st = err && err.status;
+        // キーの誤り・利用枠の不足・モデル名の誤りなどは全ページで同じ結果になるため、残りを送らずに止める
+        if (fails >= PREP_MAX_FAILS || (st >= 400 && st < 500 && st !== 413)) { halt(); return; }
+        updatePrepUi();
+        pump();
+      });
+    }
+    function halt() {
+      cancelPrep();
+      prep.state = 'error';
+      updateExplainUi();
+    }
+    function finish() {
+      prep.state = prep.failed.length ? 'partial' : 'ready';
+      prep.ctrl = null;
+      var go = prep.startWhenReady;
+      prep.startWhenReady = false;
+      updateExplainUi();
+      if (go && app.mode === 'doc' && !isBusy()) startExplain(true);
+    }
+    updateExplainUi();
+    pump();
+  }
+
+  function updateScriptView() {
+    var r = els.prepEnabled.checked && docs.doc && docs.doc.scripts && docs.doc.scripts[docs.selected];
+    els.docScriptBox.hidden = !r;
+    els.docScript.textContent = r ? r.text : '';
+  }
+
+  function updatePrepUi() {
+    var doc = docs.doc, on = els.prepEnabled.checked, locked = explainLocked();
+    els.prepBox.hidden = !doc || !on;
+    els.barStart.disabled = els.explainStart.disabled;
+    els.barPause.disabled = els.explainPause.disabled;
+    els.barPause.textContent = els.explainPause.textContent;
+    els.barPrev.disabled = els.explainPrev.disabled;
+    els.barNext.disabled = els.explainNext.disabled;
+    els.barFull.disabled = !doc || doc.kind !== 'pdf';
+    var label = prep.startWhenReady ? '原稿の完成後に開始します' : '説明を開始';
+    els.explainStart.textContent = label;
+    els.barStart.textContent = label;
+    els.barStatus.textContent = els.explainStatus.textContent;
+    if (!doc || !on) return;
+    var cfg = getRunConfig(), changed = false, text = '', go = '';
+    if (!cfg.error && prep.sig) changed = prep.sig !== prepSig(cfg, prepSpeaker());
+    if (prep.state === 'running') {
+      text = '全ページの原稿を作成中… ' + prep.done + ' / ' + prep.total + ' ページ' + (prep.startWhenReady ? '（完成すると自動で説明を始めます）' : '') + (prep.note ? '\n' + prep.note : '');
+    } else if (prep.state === 'ready') {
+      text = changed ? '設定が変わったため、説明を開始するときに原稿を作り直します。' : '全 ' + prep.total + ' ページの原稿ができました。「説明を開始」で続けて説明します。';
+      go = '原稿を作り直す';
+    } else if (prep.state === 'idle') {
+      text = cfg.error ? 'APIキーを設定すると、全ページの原稿を作成できます。' : '原稿はまだ作成していません。';
+      go = '原稿を作成';
+    } else {
+      text = '原稿の作成が途中で止まりました（' + prep.done + ' / ' + prep.total + ' ページ完成）。';
+      if (prep.state === 'partial') text = prep.total + ' ページ中 ' + prep.done + ' ページの原稿ができました。作成できなかったページ: ' + prep.failed.slice().sort(function (a, b) { return a - b; }).join('、') + '。';
+      go = changed ? '原稿を作り直す' : '足りないページを作成';
+    }
+    els.prepText.style.whiteSpace = 'pre-line';
+    els.prepText.textContent = text;
+    els.prepBar.max = prep.total || 1;
+    els.prepBar.value = prep.done;
+    els.prepBar.hidden = prep.state === 'idle';
+    els.prepError.textContent = prep.error;
+    els.prepError.hidden = !prep.error || prep.state === 'running';
+    els.prepGo.hidden = !go;
+    els.prepGo.textContent = go;
+    els.prepGo.disabled = locked;
+    els.prepStop.hidden = prep.state !== 'running';
+    if (prep.state === 'running') els.barStatus.textContent = '原稿を作成中 ' + prep.done + ' / ' + prep.total;
+    else if (prep.state === 'ready' && !changed && !explain.session) els.barStatus.textContent = '原稿の準備ができています';
+  }
+
   function retryStatusText(what, k, total, status) {
     return what + (status === 429 ? ': OpenAI/API の利用制限に達したため、少し待って再送します' : ': 通信に失敗したため、自動で再送しています') + '（' + k + '/' + total + '回目）…';
   }
@@ -4946,6 +5231,14 @@
     var sp = s.speaker, cfg = s.cfg, sl = doc.slides[n - 1];
     var hasText = slideHasText(doc, sl);
     var wantImage = !cfg.demo && doc.kind === 'pdf' && els.explainImage.checked;
+
+    // 先に作った原稿があれば、それを使ってすぐに説明する
+    var ready = s.scripts && s.scripts[n];
+    if (ready) {
+      setExplainStatus(slideLabel(n, s.total) + ' を説明中…');
+      completeExplain(s, n, ready.text, ready.empty);
+      return;
+    }
 
     // 実API・テキストなし・画像も送らない場合は、APIを呼ばず説明行だけを出して通常どおり次へ進む
     if (!cfg.demo && !hasText && !wantImage) {
@@ -5029,12 +5322,12 @@
       setExplainStatus(slideLabel(n, s.total) + ' の説明が終わりました。「次へ」で次のスライドを説明します。');
       return;
     }
-    setExplainStatus(slideLabel(n, s.total) + ' の説明が終わりました。約' + Math.round(EXPLAIN_WAIT_MS / 1000) + '秒後に次のスライドへ進みます…');
+    setExplainStatus(slideLabel(n, s.total) + ' の説明が終わりました。' + (explainWaitMs() < 1000 ? '' : '約' + Math.round(EXPLAIN_WAIT_MS / 1000) + '秒後に') + '次のスライドへ進みます…');
     clearExplainWait();
     explain.waitTimer = setTimeout(function () {
       explain.waitTimer = null;
       if (explain.phase === 'running' && !explain.paused && !explain.gen && explain.session === s) explainSlide(n + 1);
-    }, EXPLAIN_WAIT_MS);
+    }, explainWaitMs());
   }
 
   function finishExplainAll() {
@@ -5342,6 +5635,7 @@
     els.explainLiveVoice.value = st.docVoice;
     els.explainEngine.value = st.docEngine;
     els.explainLiveMic.checked = !!st.docMic;
+    els.prepEnabled.checked = st.docPrep;
   }
 
   function showDocLiveError(msg) { els.explainLiveError.textContent = msg; els.explainLiveError.hidden = false; }
@@ -5602,16 +5896,60 @@
     dlive.quietTimer = setTimeout(onDocQuiet, DOC_QUIET_MS);
     if (dlive.vq) appendVoiceAnswer(dlive.vq, ev.delta);
     var w = dlive.wait;
+    if (w) w.audioToken = null; // 話が続いているので、音の終わりの確認をやり直す
     if (w && !w.gotDelta) {
       w.gotDelta = true;
+      w.firstDeltaAt = Date.now();
       if (!dlive.demo) clearDocLiveError(); // 話し始めたので、以前の警告を消す
       if (w.timer) { clearTimeout(w.timer); w.timer = null; }
     }
     updateDocLiveUi();
   }
 
+  // 文字起こしは実際の音声より先に届くことがあるため、受信音声が無音になったのを確かめてから発話完了とする（話の途中でページを変えない）
+  var AUDIO_POLL_MS = 300, AUDIO_SILENT_MS = 900, AUDIO_WAIT_MIN_MS = 5000;
+  function finishAfterAudio(w) {
+    var est = w.text.length / 6 * 1000; // 話し終わるまでの見積もり（日本語は1秒に約6文字）
+    // 雑音などで無音と判定できないときの上限。ゆっくり話した場合も切らないよう、見積もりの1.6倍まで待つ
+    var limit = Math.max(Date.now() + AUDIO_WAIT_MIN_MS, w.firstDeltaAt + est * 1.6);
+    var runId = dlive.runId, last = null, silentSince = 0, token = {};
+    w.audioToken = token;
+    function alive() { return dlive.active && dlive.runId === runId && dlive.wait === w && w.audioToken === token && !dlive.vq; }
+    function finish() { dlive.speaking = false; updateDocLiveUi(); finishLiveWait(w); }
+    function poll() {
+      if (!alive()) return;
+      readAudioEnergy(dlive.pc).then(function (e) {
+        if (!alive()) return;
+        if (e === null) {
+          // 音量を取得できないブラウザでは、見積もった時間まで待つ
+          var rest = w.firstDeltaAt + est - Date.now();
+          setTimeout(function () { if (alive()) finish(); }, Math.max(1500, rest));
+          return;
+        }
+        var now = Date.now();
+        if (last !== null && e - last < 0.000005) { if (!silentSince) silentSince = now; } else silentSince = 0;
+        last = e;
+        if ((silentSince && now - silentSince >= AUDIO_SILENT_MS) || now > limit) finish();
+        else setTimeout(poll, AUDIO_POLL_MS);
+      });
+    }
+    poll();
+  }
+
+  function readAudioEnergy(pc) {
+    if (!pc || !pc.getStats) return Promise.resolve(null);
+    return pc.getStats().then(function (report) {
+      var e = null;
+      report.forEach(function (r) {
+        if (r.type === 'inbound-rtp' && (r.kind || r.mediaType) === 'audio' && typeof r.totalAudioEnergy === 'number') e = (e || 0) + r.totalAudioEnergy;
+      });
+      return e;
+    }, function () { return null; });
+  }
+
   function onDocQuiet() {
     dlive.quietTimer = null;
+    if (!dlive.vq && !dlive.demo && dlive.pc && dlive.wait && dlive.wait.gotDelta) { finishAfterAudio(dlive.wait); return; }
     dlive.speaking = false;
     updateDocLiveUi();
     var vq = dlive.vq;
@@ -6092,12 +6430,40 @@
     persistSettings(st);
   }
   [els.explainEngine, els.explainLiveVoice, els.explainLiveMic].forEach(function (el) {
-    el.addEventListener('change', function () { saveDocLiveSettings(); updateExplainUi(); updateBadge(); });
+    el.addEventListener('change', function () { saveDocLiveSettings(); updateExplainUi(); updateBadge(); autoPrep(); });
   });
 
   els.explainLiveMute.addEventListener('click', toggleDocUserMute);
   els.explainLiveNoticeBtn.addEventListener('click', onDocLiveNoticeClick);
-  els.explainStart.addEventListener('click', startExplain);
+  els.explainStart.addEventListener('click', function () { startExplain(); });
+  els.barStart.addEventListener('click', function () { startExplain(); });
+  els.barPause.addEventListener('click', togglePauseExplain);
+  els.barPrev.addEventListener('click', function () { gotoSlide(explain.current - 1); });
+  els.barNext.addEventListener('click', function () { gotoSlide(explain.current + 1); });
+  els.barFull.addEventListener('click', function () {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else els.docStage.requestFullscreen().catch(function () { setExplainStatus('このブラウザでは全画面表示にできませんでした。'); });
+  });
+  if (!els.docStage.requestFullscreen) els.barFull.hidden = true;
+  function redrawSlide() {
+    els.barFull.textContent = document.fullscreenElement === els.docStage ? '全画面を終了' : '全画面で表示';
+    if (app.mode === 'doc' && docs.doc && docs.doc.kind === 'pdf' && docs.selected) renderPdfMain(docs.doc, docs.selected);
+  }
+  var redrawTimer = null;
+  document.addEventListener('fullscreenchange', function () { setTimeout(redrawSlide, 50); });
+  window.addEventListener('resize', function () { clearTimeout(redrawTimer); redrawTimer = setTimeout(redrawSlide, 200); });
+  els.prepGo.addEventListener('click', onPrepGo);
+  els.prepStop.addEventListener('click', stopPrep);
+  els.prepEnabled.addEventListener('change', function () {
+    var st = loadSettings();
+    st.docPrep = els.prepEnabled.checked;
+    persistSettings(st);
+    if (!st.docPrep) stopPrep(); else autoPrep();
+    updateScriptView();
+    updateExplainUi();
+  });
+  els.explainSpeaker.addEventListener('change', onPrepInputChange);
+  els.explainImage.addEventListener('change', onPrepInputChange);
   els.explainPause.addEventListener('click', togglePauseExplain);
   els.explainPrev.addEventListener('click', function () { gotoSlide(explain.current - 1); });
   els.explainNext.addEventListener('click', function () { gotoSlide(explain.current + 1); });
