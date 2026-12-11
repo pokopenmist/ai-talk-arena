@@ -160,6 +160,16 @@ OpenAI互換のエンドポイントは `<ベースURL>/chat/completions` に `A
 
 更新するときは、`index.html` を変更して `git push` するだけで反映されます（反映まで少し時間がかかることがあります）。
 
+### AWS（S3 + CloudFront）で公開する
+
+`boto3` と AWS の認証情報（既定プロファイル）がある環境で、次を実行します。
+
+```
+python scripts/deploy_aws.py
+```
+
+初回は非公開のS3バケットとCloudFrontを作成し、公開URLを表示します。2回目以降は `index.html` と `lib/` をアップロードし直してキャッシュを消すだけで、URLは変わりません。`git push` では AWS 側は更新されません。
+
 ### その他の静的ホスティング
 
 `index.html` を置けるサービスならどこでも公開できます。
