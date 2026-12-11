@@ -412,7 +412,7 @@
       <input type="password" id="voice-api-key" placeholder="音声用のOpenAI APIキーを入力" autocomplete="new-password" spellcheck="false">
       <button type="button" id="toggle-voice-key" class="secondary" aria-pressed="false">表示</button>
     </div>
-    <div class="hint">音声機能（GPT-Live）専用のキーです。上のテキスト会話のプロバイダ（Anthropic 等）とは独立して保存されます。</div>
+    <div class="hint">音声機能（GPT-Live）専用のキーです。空欄の場合、上のプロバイダが「OpenAI互換」でベースURLが OpenAI 公式（api.openai.com）なら、上のAPIキーを音声にも使います。Anthropic のキーは音声には使えないため、ここに OpenAI のキーを入力してください。</div>
 
     <label for="voice-model">音声モデル</label>
     <input type="text" id="voice-model" placeholder="例: gpt-live-1.1" autocomplete="off" spellcheck="false">
@@ -1084,17 +1084,36 @@
     return !s.apiKey;
   }
 
-  // 音声機能: demo が未指定(null)の場合は、音声用キーが無ければ自動で音声デモモード
+  // 音声機能（GPT-Live）で使うキー。音声用キーが空でも、テキスト会話に OpenAI 公式のキーを設定済みならそれを使う。
+  // 接続先が OpenAI 公式以外（Anthropic・他社の互換API）のキーは、OpenAI へ送らないよう対象外にする。
+  function liveKey(s) {
+    if (s.voiceKey) return s.voiceKey;
+    if (s.provider !== 'openai' || !s.apiKey) return '';
+    try {
+      var u = new URL(s.baseUrl);
+      return u.protocol === 'https:' && u.hostname === 'api.openai.com' ? s.apiKey : '';
+    } catch (e) { return ''; }
+  }
+
+  // 音声機能で使えるキーが無いときの案内（理由と対処）
+  function missingVoiceKeyMessage(s) {
+    if (els.voiceApiKey.value.trim()) return '「音声用 OpenAI APIキー」は入力されていますが、まだ保存されていません。「設定」を開いてキーを入力し、「保存」を押してください。';
+    var how = '「設定」の「音声用 OpenAI APIキー」に OpenAI のキーを入力して「保存」を押すか、デモモードをONにしてください。';
+    if (s.apiKey) return '設定済みのAPIキー（' + (s.provider === 'openai' ? 'OpenAI公式以外の互換API' : PROVIDERS[s.provider].label) + '用）は、音声（GPT-Live）には使えません。' + how;
+    return '音声用のOpenAI APIキーを設定してください。' + how;
+  }
+
+  // 音声機能: demo が未指定(null)の場合は、音声に使えるキーが無ければ自動で音声デモモード
   function isVoiceDemo(s) {
     if (s.demo === true) return true;
     if (s.demo === false) return false;
-    return !s.voiceKey;
+    return !liveKey(s);
   }
 
   function voiceBadgeInfo() {
     var s = loadSettings();
     if (isVoiceDemo(s)) return { text: '音声デモモード（APIもマイクも使いません）', cls: '' };
-    if (!s.voiceKey) return { text: '音声APIモード（音声用キー未設定）', cls: 'warn' };
+    if (!liveKey(s)) return { text: '音声APIモード（音声用キー未設定）', cls: 'warn' };
     return { text: '音声APIモード: GPT-Live / ' + s.voiceModel, cls: 'api' };
   }
 
@@ -1134,11 +1153,12 @@
   // （デモモードのチェックはテキスト用キーに追従して見た目が決まるため、音声側の判定を別に示す）
   function updateDemoStatus() {
     var s = loadSettings();
-    var tk = els.apiKey.value.trim(), vk = els.voiceApiKey.value.trim();
+    var tk = els.apiKey.value.trim(), ownVk = els.voiceApiKey.value.trim();
+    var vk = liveKey({ voiceKey: ownVk, provider: els.provider.value, apiKey: tk, baseUrl: els.baseUrl.value.trim() || PROVIDERS.openai.baseUrl });
     var tDemo = s.demo === null ? !tk : s.demo;
     var vDemo = s.demo === null ? !vk : s.demo;
     var tReal = !tk ? 'APIモード（APIキー未設定。開始時にキーの設定を求めます）' : 'APIモード（' + PROVIDERS[els.provider.value === 'openai' ? 'openai' : 'anthropic'].label + ' に接続）';
-    var vReal = !vk ? '音声APIモード（音声用キー未設定。開始時にキーの設定を求めます）' : '音声APIモード（GPT-Live に接続）';
+    var vReal = !vk ? '音声APIモード（音声用キー未設定。開始時にキーの設定を求めます）' : '音声APIモード（GPT-Live に接続' + (ownVk ? '' : '。テキスト会話用の OpenAI キーを使用') + '）';
     els.demoStatusText.textContent = 'テキスト会話: ' + (tDemo ? 'デモモード（APIを呼び出しません）' : tReal);
     els.demoStatusVoice.textContent = '音声対話・AI同士の音声議論: ' + (vDemo ? '音声デモモード（APIもマイクも使いません）' : vReal);
     var warn = '';
@@ -1147,6 +1167,7 @@
     } else if (!els.demoToggle.checked && vDemo) {
       warn = '注意: 上の「デモモード」はOFF表示ですが、音声用キーが未設定のため、音声機能は音声デモモードで動作します。';
     }
+    if (tk !== s.apiKey || ownVk !== s.voiceKey) warn = 'APIキーの変更はまだ保存されていません。「保存」を押すと反映されます。' + (warn ? ' ' + warn : '');
     els.demoStatusWarn.textContent = warn;
     els.demoStatusWarn.hidden = !warn;
   }
@@ -1213,6 +1234,7 @@
     updateDemoStatus();
   });
   els.voiceApiKey.addEventListener('input', updateDemoStatus);
+  els.baseUrl.addEventListener('input', updateDemoStatus);
 
   els.saveSettings.addEventListener('click', function () {
     var s = loadSettings();
@@ -1243,7 +1265,7 @@
     persistSettings(s);
     fillSettingsForm();
     updateBadge();
-    setSettingsMsg('音声用キーを削除しました（音声デモモードに戻りました）');
+    setSettingsMsg(liveKey(s) ? '音声用キーを削除しました（音声にはテキスト会話用の OpenAI キーを使います）' : '音声用キーを削除しました（音声デモモードに戻りました）');
   });
 
   els.deleteKey.addEventListener('click', function () {
@@ -2950,7 +2972,7 @@
     var tid = setTimeout(function () { timedOut = true; ctrl.abort(); }, 30000);
     return fetch(VOICE_SESSIONS_URL, {
       method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + s.voiceKey, 'Content-Type': 'application/json' },
+      headers: { 'Authorization': 'Bearer ' + liveKey(s), 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: ctrl.signal
     }).then(function (res) {
@@ -3065,8 +3087,8 @@
     if (!p || !p.name.trim()) { showVoiceError('相手の参加者の名前を入力してください'); return; }
     var s = loadSettings();
     var demo = isVoiceDemo(s);
-    if (!demo && !s.voiceKey) {
-      showVoiceError('音声用のOpenAI APIキーを設定してください（「設定」から入力するか、デモモードをONにしてください）');
+    if (!demo && !liveKey(s)) {
+      showVoiceError(missingVoiceKeyMessage(s));
       return;
     }
     var voiceName = VOICE_NAMES.indexOf(els.voiceVoice.value) >= 0 ? els.voiceVoice.value : DEFAULT_VOICE;
@@ -3647,8 +3669,8 @@
     if (v.errs.length) { showDuelError(v.errs.join('\n')); return; }
     var s = loadSettings();
     var demo = isVoiceDemo(s);
-    if (!demo && !s.voiceKey) {
-      showDuelError('音声用のOpenAI APIキーを設定してください（「設定」から入力するか、デモモードをONにしてください）');
+    if (!demo && !liveKey(s)) {
+      showDuelError(missingVoiceKeyMessage(s));
       return;
     }
     var voices = { A: els.duelVoiceA.value, B: els.duelVoiceB.value };
@@ -5735,8 +5757,8 @@
     if (!s || !doc) return;
     var set = loadSettings();
     var demo = isVoiceDemo(set);
-    if (!demo && !set.voiceKey) {
-      showDocLiveError(voiceFailText('音声用のOpenAI APIキーを設定してください（「設定」から入力するか、デモモードをONにしてください）'));
+    if (!demo && !liveKey(set)) {
+      showDocLiveError(voiceFailText(missingVoiceKeyMessage(set)));
       return;
     }
     var voiceName = VOICE_NAMES.indexOf(els.explainLiveVoice.value) >= 0 ? els.explainLiveVoice.value : DEFAULT_VOICE;
