@@ -1018,7 +1018,37 @@
 
   // ---- 音声機能の状態 ----
   var app = { mode: 'text' }; // 'text'（テキスト会話）/ 'voice'（音声対話）/ 'duel'（AI同士の音声議論）
-  var VOICE_NAMES = ['marin', 'pearl', 'quartz', 'ripple', 'halo', 'vesper', 'willow', 'stone', 'gleam', 'meridian', 'beacon', 'delta', 'cinder'];
+  // ChatGPT アプリの声。API の公式一覧（2026-12 時点）には無いため、断られたら fallback の声（公式）に切り替える
+  var CHATGPT_VOICES = {
+    himari: { label: 'Himari', fallback: ['harema', 'shida'] },
+    rindo: { label: 'Rindō', fallback: ['shida', 'harema'] },
+    sol: { label: 'Sol', fallback: ['marin', 'pearl'] },
+    cove: { label: 'Cove', fallback: ['cinder', 'stone'] }
+  };
+  // 選択欄のグループ。id は API に渡す名前
+  var VOICE_GROUPS = [
+    { label: 'ChatGPTの声（APIで使えない場合は自動で切り替え）', ids: ['himari', 'rindo', 'sol', 'cove'] },
+    { label: '日本語向け（API公式）', ids: ['harema', 'shida'] },
+    { label: '標準・英語向け（API公式）', ids: ['marin', 'cedar', 'pearl', 'quartz', 'ripple', 'halo', 'vesper', 'willow', 'stone', 'gleam', 'meridian', 'beacon', 'delta', 'cinder', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'] },
+    { label: 'その他の言語向け（API公式）', ids: ['noeul', 'nira', 'brise', 'sillage', 'nuri', 'juni', 'flitz', 'calandria', 'compas', 'hornero', 'luciernaga', 'destello', 'bossa', 'tempo'] }
+  ];
+  var VOICE_NAMES = VOICE_GROUPS.reduce(function (a, g) { return a.concat(g.ids); }, []);
+  function voiceLabel(id) { return CHATGPT_VOICES[id] ? CHATGPT_VOICES[id].label : id.charAt(0).toUpperCase() + id.slice(1); }
+  function fillVoiceSelect(sel, value) {
+    sel.innerHTML = '';
+    VOICE_GROUPS.forEach(function (g) {
+      var og = document.createElement('optgroup');
+      og.label = g.label;
+      g.ids.forEach(function (id) {
+        var o = document.createElement('option');
+        o.value = id;
+        o.textContent = voiceLabel(id);
+        og.appendChild(o);
+      });
+      sel.appendChild(og);
+    });
+    sel.value = value;
+  }
   var DEFAULT_VOICE = 'marin';
   var DEFAULT_VOICE_MODEL = 'gpt-live-1.1';
   var VOICE_SESSIONS_URL = 'https://api.openai.com/v1/live/sessions';
@@ -2808,14 +2838,7 @@
   function isVoiceAlive(runId) { return voice.active && voice.runId === runId; }
 
   function renderVoiceOptions() {
-    els.voiceVoice.innerHTML = '';
-    VOICE_NAMES.forEach(function (v) {
-      var o = document.createElement('option');
-      o.value = v;
-      o.textContent = v;
-      els.voiceVoice.appendChild(o);
-    });
-    els.voiceVoice.value = loadSettings().voice;
+    fillVoiceSelect(els.voiceVoice, loadSettings().voice);
   }
 
   // 「相手の参加者」の選択肢を、現在の参加者設定から作り直す（選択位置は維持）
@@ -3116,6 +3139,28 @@
       },
       transport: { type: 'webrtc', sdp: sdp }
     };
+    var out = body.session.audio.output, want = out.voice, info = CHATGPT_VOICES[want];
+    if (!info) return postLiveSession(s, body, ctrl);
+    // 議論で相手が使っている声とは重ならないようにする
+    var used = vs && vs.voices ? [vs.voices.A, vs.voices.B] : [];
+    var sub = info.fallback.filter(function (v) { return used.indexOf(v) < 0; })[0] || info.fallback[0];
+    function substituted(answer) {
+      if (vs && vs.voiceName) vs.voiceName = vs.voiceName.split(' / ').map(function (v) { return v === want ? sub : v; }).join(' / '); // 履歴には実際の声を残す
+      addNotice('「' + info.label + '」はAPIで使えなかったため、「' + voiceLabel(sub) + '」の声で話します');
+      return answer;
+    }
+    if (info.rejected) { out.voice = sub; return postLiveSession(s, body, ctrl).then(substituted); }
+    return postLiveSession(s, body, ctrl).then(null, function (err) {
+      if (!(err instanceof ApiError) || [400, 404, 422].indexOf(err.status) < 0) throw err;
+      out.voice = sub;
+      return postLiveSession(s, body, ctrl).then(function (answer) {
+        info.rejected = true; // 声が原因と確かめられたので、次回からは最初から代わりの声で接続する（ページを開き直すまで）
+        return substituted(answer);
+      });
+    });
+  }
+
+  function postLiveSession(s, body, ctrl) {
     var timedOut = false;
     var tid = setTimeout(function () { timedOut = true; ctrl.abort(); }, 30000);
     return fetch(VOICE_SESSIONS_URL, {
@@ -3129,8 +3174,8 @@
         return res.text().then(function (t) {
           var data = null;
           try { data = JSON.parse(t); } catch (e) { /* JSON以外 */ }
-          throw new ApiError(httpErrorMessage(res.status, extractDetail(data)));
-        }, function () { throw new ApiError(httpErrorMessage(res.status, '')); });
+          throw new ApiError(httpErrorMessage(res.status, extractDetail(data)), res.status);
+        }, function () { throw new ApiError(httpErrorMessage(res.status, ''), res.status); });
       }
       return res.json().then(null, function () {
         throw new ApiError('接続に失敗しました（APIの応答を解釈できませんでした）。');
@@ -3331,14 +3376,7 @@
   function renderDuelOptions() {
     var s = loadSettings();
     [[els.duelVoiceA, s.duelVoiceA], [els.duelVoiceB, s.duelVoiceB]].forEach(function (pair) {
-      pair[0].innerHTML = '';
-      VOICE_NAMES.forEach(function (v) {
-        var o = document.createElement('option');
-        o.value = v;
-        o.textContent = v;
-        pair[0].appendChild(o);
-      });
-      pair[0].value = pair[1];
+      fillVoiceSelect(pair[0], pair[1]);
     });
   }
 
@@ -5624,15 +5662,8 @@
   function docEngine() { return els.explainEngine.value === 'live' ? 'live' : 'browser'; }
 
   function renderDocLiveOptions() {
-    els.explainLiveVoice.innerHTML = '';
-    VOICE_NAMES.forEach(function (v) {
-      var o = document.createElement('option');
-      o.value = v;
-      o.textContent = v;
-      els.explainLiveVoice.appendChild(o);
-    });
     var st = loadSettings();
-    els.explainLiveVoice.value = st.docVoice;
+    fillVoiceSelect(els.explainLiveVoice, st.docVoice);
     els.explainEngine.value = st.docEngine;
     els.explainLiveMic.checked = !!st.docMic;
     els.prepEnabled.checked = st.docPrep;
