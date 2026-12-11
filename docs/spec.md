@@ -285,6 +285,11 @@ AI Talk Arena は、複数のAIキャラクターに名前・性格・立場を�
   - `session.input_audio.mute` / `session.input_audio.unmute` / `session.close`。
 - **発話完了の判定**: GPT-Live には発話完了イベントが無いため、最後に `session.output_transcript.delta` を受信してから 2000ms（ページ側の時計）新たな delta が来なければ発話完了とみなす。commentary 送信から 15 秒以内に `output_transcript.delta` が1つも来ない場合は1回だけ再促し（`session.instructions.append` と同じ本文の `session.commentary.append` を再送）、さらに 15 秒来なければ「発話なし」として扱い、エラーにはせずに次の処理（自動進行）へ進む。
 - **音声質問と回答の区別**（Sprint 12）: `session.input_transcript.delta` を受信してから、その後の `output_transcript.delta` が発話完了と判定されるまでを「音声質疑」とし、その間の `output_transcript` を回答として扱う。それ以外の `output_transcript`（説明・テキスト回答の読み上げ）はログに吹き出しとして表示しない。
+- **音声が出ない問題への対応（2026-12-11 改訂。以下は本書の他の記述より優先する）**: 
+  - 音声デモモード中は接続状態・発話状態・料金に「デモ」と表示し（例:「接続済み（デモ）」「$0（デモ）」）、音が出ない理由と「デモをOFFにして実際の音声で説明を開始」または「設定を開いて音声用キーを入力」ボタンを出す。
+  - 「マイクで質問する」がOFFのときは、`getUserMedia` を呼ばずに Web Audio で作った無音トラックを送り続ける。
+  - 接続後の `error` イベントは表示のみとし、セッションを維持する（終了は `session.closed`・切断で判定する）。接続前の `error` は従来どおり縮退する。
+  - 2回（計30秒）待っても発話が始まらなければ、診断つきの警告を表示してから次へ進む。
 - **テスト用手段（evaluator との取り決め）**:
   - 資料説明の GPT-Live セッションの `sessionKey` は `"doc"` とし、稼働中（デモ・実接続問わず）は `window.aiTalkArenaVoice.injectEvent("doc", event)` で受信イベントを注入できる。
   - `window.aiTalkArenaVoice.getSentEvents("doc")` は、そのセッションで送信した（音声デモモードでは送信したことにした）クライアントイベントのオブジェクト配列を送信順に返す。新しいセッションを開始するとリセットされる。

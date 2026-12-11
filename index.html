@@ -335,6 +335,10 @@
   #explain-live-conn[data-phase="connecting"], #explain-live-conn[data-phase="closing"] { background: #fff3bf; }
   #explain-live-conn[data-phase="live"] { background: #d3f9d8; color: #2b8a3e; }
   #explain-live-speak[data-speaking="1"] { color: #2b8a3e; }
+  #explain-live-conn[data-demo="1"], #explain-live-speak[data-demo="1"] { background: #fff3bf; color: #8a5a00; }
+  .live-notice { margin: 8px 0; padding: 10px; border: 2px solid #e8590c; border-radius: 8px; background: #fff4e6; font-weight: 600; }
+  .live-notice[hidden] { display: none; }
+  .live-notice button { margin-top: 8px; }
   .explain-jump { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
   .explain-jump > div { flex: 1 1 120px; min-width: 0; }
   .explain-jump button { padding: 7px 14px; }
@@ -420,7 +424,7 @@
 
     <div class="check-row">
       <input type="checkbox" id="demo-toggle">
-      <label for="demo-toggle" style="margin:0;">デモモード（APIを呼び出さずダミー応答で動作）</label>
+      <label for="demo-toggle" style="margin:0;">デモモード（APIを呼び出さずダミー応答で動作。GPT-Live の音は出ません）</label>
     </div>
     <div class="hint">チェックを外すと、設定したAPIキーで実際にAPIを呼び出します。未設定のままにすると、APIキーが無い間は自動でデモモードになります。音声機能は、音声用キーが未設定、またはデモモードがONのとき「音声デモモード」（API・マイクを使わない擬似動作）になります。</div>
 
@@ -505,6 +509,10 @@
 
         <div id="explain-live-box" class="voice-box live-box" hidden>
           <span class="voice-badge" id="explain-live-badge">音声デモモード（APIもマイクも使いません）</span>
+          <div class="live-notice" id="explain-live-notice" role="status" hidden>
+            <div id="explain-live-notice-text"></div>
+            <button type="button" id="explain-live-notice-btn"></button>
+          </div>
           <label for="explain-live-voice">声</label>
           <select id="explain-live-voice"></select>
           <div class="check-row">
@@ -523,6 +531,7 @@
             <span>経過時間: <strong id="explain-live-elapsed">00:00</strong></span>
             <span>概算料金: <strong id="explain-live-cost">約$0.000</strong></span>
           </div>
+          <div class="hint" id="explain-live-diag" hidden></div>
           <div class="error" id="explain-live-error" role="alert" hidden></div>
         </div>
 
@@ -923,6 +932,10 @@
     explainLiveElapsed: document.getElementById('explain-live-elapsed'),
     explainLiveCost: document.getElementById('explain-live-cost'),
     explainLiveError: document.getElementById('explain-live-error'),
+    explainLiveNotice: document.getElementById('explain-live-notice'),
+    explainLiveNoticeText: document.getElementById('explain-live-notice-text'),
+    explainLiveNoticeBtn: document.getElementById('explain-live-notice-btn'),
+    explainLiveDiag: document.getElementById('explain-live-diag'),
     explainStart: document.getElementById('explain-start'),
     explainPause: document.getElementById('explain-pause'),
     explainPrev: document.getElementById('explain-prev'),
@@ -1013,6 +1026,7 @@
     active: false, phase: 'idle', demo: false, runId: 0, muted: false, injected: false,
     micOn: false, pauseMuted: false, userMuted: false, // マイクで質問する（Sprint 12）。muted は実効のミュート状態（一時停止 or 手動）
     vq: null,                 // 進行中の音声質疑 { slide, qEntry, qEl, endMs, aEntry, aEl, state: 'asking'|'answering', ... }。無ければ null
+    silentCtx: null, playBlocked: false, stats: null, // 無音入力用の AudioContext / 自動再生の拒否 / 受信音声の統計
     pc: null, dc: null, stream: null, audioEl: null, abort: null,
     sent: [],                 // 送信した（デモでは送信したことにした）クライアントイベント
     wait: null, speaking: false, quietTimer: null,
@@ -1105,7 +1119,7 @@
   // 音声機能で使えるキーが無いときの案内（理由と対処）
   function missingVoiceKeyMessage(s) {
     if (els.voiceApiKey.value.trim()) return '「音声用 OpenAI APIキー」は入力されていますが、まだ保存されていません。「設定」を開いてキーを入力し、「保存」を押してください。';
-    var how = '「設定」の「音声用 OpenAI APIキー」に OpenAI のキーを入力して「保存」を押すか、デモモードをONにしてください。';
+    var how = '「設定」の「音声用 OpenAI APIキー」に OpenAI のキーを入力して「保存」を押してください（デモモードでは音は出ません）。';
     if (s.apiKey) return '設定済みのAPIキー（' + (s.provider === 'openai' ? 'OpenAI公式以外の互換API' : PROVIDERS[s.provider].label) + '用）は、音声（GPT-Live）には使えません。' + how;
     return '音声用のOpenAI APIキーを設定してください。' + how;
   }
@@ -1119,7 +1133,7 @@
 
   function voiceBadgeInfo() {
     var s = loadSettings();
-    if (isVoiceDemo(s)) return { text: '音声デモモード（APIもマイクも使いません）', cls: '' };
+    if (isVoiceDemo(s)) return { text: '音声デモモード（音は出ません。APIもマイクも使いません）', cls: '' };
     if (!liveKey(s)) return { text: '音声APIモード（音声用キー未設定）', cls: 'warn' };
     return { text: '音声APIモード: GPT-Live / ' + s.voiceModel, cls: 'api' };
   }
@@ -1131,6 +1145,7 @@
       b.classList.remove('api', 'warn');
       if (info.cls) b.classList.add(info.cls);
     });
+    updateDocLiveNotice();
   }
 
   function updateBadge() {
@@ -1297,7 +1312,7 @@
     }
     if (isDemo(s)) return { demo: true };
     if (!s.apiKey) {
-      return { error: 'APIキーを設定してください（「設定」の一番上の「APIキー」に入力して保存するか、デモモードをONにしてください）' +
+      return { error: 'APIキーを設定してください（「設定」の一番上の「APIキー」に入力して保存してください。APIを使わず画面の動きだけ試す場合はデモモードをONにします）' +
         (s.voiceKey && app.mode === 'doc' && docEngine() !== 'live' ? '。音声用 OpenAI APIキーだけで使うには、「音声エンジン」で「GPT-Live」を選んでください' : '') };
     }
     if (!s.model) return { error: 'モデル名を設定してください' };
@@ -5265,16 +5280,104 @@
     if (!dlive.startedAt) return;
     var elapsed = Math.max(0, (dlive.active ? Date.now() : dlive.endedAt) - dlive.startedAt);
     els.explainLiveElapsed.textContent = fmtClock(elapsed);
-    els.explainLiveCost.textContent = '約$' + (DOC_COST_PER_MIN * (elapsed / 60000)).toFixed(3);
+    els.explainLiveCost.textContent = dlive.demo ? '$0（デモ）' : '約$' + (DOC_COST_PER_MIN * (elapsed / 60000)).toFixed(3);
+    pollDocLiveStats();
+  }
+
+  // 受信音声の統計を取り、「どこまで届いているか」を画面に出す（声が出ないときの切り分け用）
+  function pollDocLiveStats() {
+    var pc = dlive.pc, runId = dlive.runId;
+    els.explainLiveDiag.hidden = !(dlive.active && !dlive.demo);
+    if (!dlive.active || dlive.demo) return;
+    updateDocLiveNotice();
+    els.explainLiveDiag.textContent = docLiveDiagText();
+    if (!pc || !pc.getStats) return;
+    pc.getStats().then(function (report) {
+      if (!dlive.active || dlive.runId !== runId) return;
+      var st = { recv: 0, energy: null, sent: 0 };
+      report.forEach(function (r) {
+        if ((r.kind || r.mediaType) !== 'audio') return;
+        if (r.type === 'inbound-rtp') { st.recv += r.packetsReceived || 0; if (typeof r.totalAudioEnergy === 'number') st.energy = (st.energy || 0) + r.totalAudioEnergy; }
+        if (r.type === 'outbound-rtp') st.sent += r.packetsSent || 0;
+      });
+      dlive.stats = st;
+      els.explainLiveDiag.textContent = docLiveDiagText();
+    }, function () { /* 統計が取れなくても動作には影響しない */ });
+  }
+
+  function docLiveDiagText() {
+    var st = dlive.stats;
+    return '音声の診断: 接続=' + (dlive.pc ? dlive.pc.connectionState : 'なし') +
+      ' / 入力送信=' + (!st ? '不明' : st.sent ? 'あり' : 'なし') + ' / 受信音声=' + (!st ? '不明' : st.recv ? 'あり' : 'なし') +
+      ' / 受信した声=' + (!st || st.energy === null ? '不明' : st.energy > 0.00001 ? 'あり' : '無音') + ' / ブラウザの再生=' + (dlive.playBlocked ? 'ブロック' : dlive.audioEl && !dlive.audioEl.paused ? '再生中' : '未開始');
+  }
+
+  // 「音が出ない理由」と、その場で直すためのボタン
+  function updateDocLiveNotice() {
+    var s = loadSettings(), text = '', btn = '', act = '';
+    if (dlive.active && !dlive.demo) {
+      // 無音入力の AudioContext が止まったままだと入力音声が流れないため、再生の拒否と同じ案内を出す（作成直後の一時的な停止は除く）
+      var inputStopped = dlive.silentCtx && dlive.silentCtx.state === 'suspended' && Date.now() - dlive.startedAt > 1500;
+      if (dlive.playBlocked || inputStopped) { text = 'ブラウザが音声を止めています。'; btn = '音声を再生'; act = 'play'; }
+    } else if (dlive.active ? dlive.demo : isVoiceDemo(s)) {
+      if (liveKey(s)) {
+        text = 'デモモードがONのため、GPT-Live の音は出ません。';
+        btn = docs.doc ? 'デモをOFFにして実際の音声で説明を開始' : 'デモをOFFにする';
+        act = 'real';
+      } else {
+        text = '音声用の OpenAI APIキーがこのURLに保存されていないため、GPT-Live の音は出ません。キーはURL・ブラウザごとに保存されます。';
+        btn = '設定を開いて音声用キーを入力'; act = 'key';
+      }
+    }
+    els.explainLiveNotice.hidden = !text;
+    els.explainLiveNoticeText.textContent = text;
+    els.explainLiveNoticeBtn.textContent = btn;
+    els.explainLiveNoticeBtn.setAttribute('data-act', act);
+  }
+
+  function onDocLiveNoticeClick() {
+    var act = els.explainLiveNoticeBtn.getAttribute('data-act');
+    if (act === 'play') { playDocAudio(); return; }
+    if (explainLocked() || dlive.active) endExplain(); // デモの説明を終える（設定の変更は説明中はできないため）
+    var s = loadSettings();
+    if (act === 'real') {
+      s.demo = false;
+      persistSettings(s);
+      if (!els.settingsPanel.hidden) fillSettingsForm();
+      updateBadge();
+      updateExplainUi();
+      startExplain();
+    } else if (act === 'key') {
+      if (s.demo === true) { s.demo = null; persistSettings(s); updateBadge(); } // キーを保存すれば実際の音声になるようにする
+      openSettings(true);
+      els.voiceApiKey.scrollIntoView({ block: 'center' });
+      els.voiceApiKey.focus();
+    }
+  }
+
+  function playDocAudio() {
+    var audio = dlive.audioEl, runId = dlive.runId, ctx = dlive.silentCtx;
+    if (ctx && ctx.state === 'suspended') ctx.resume().then(function () { if (dlive.runId === runId) updateDocLiveNotice(); }, function () { /* 案内を出したままにする */ });
+    if (!audio || !audio.play) return;
+    function set(blocked) {
+      if (!dlive.active || dlive.runId !== runId) return;
+      dlive.playBlocked = blocked;
+      updateDocLiveUi();
+    }
+    var pr = audio.play();
+    if (pr && pr.then) pr.then(function () { set(false); }, function (e) { if (e && e.name === 'NotAllowedError') set(true); });
   }
 
   function updateDocLiveUi() {
     var live = docEngine() === 'live';
     els.explainBrowserBox.hidden = live;
     els.explainLiveBox.hidden = !live;
-    els.explainLiveConn.textContent = DOC_PHASE_LABEL[dlive.phase];
+    var demoRun = dlive.active && dlive.demo;
+    els.explainLiveConn.textContent = DOC_PHASE_LABEL[dlive.phase] + (demoRun ? '（デモ）' : '');
+    els.explainLiveConn.setAttribute('data-demo', demoRun ? '1' : '0');
+    els.explainLiveSpeak.setAttribute('data-demo', demoRun ? '1' : '0');
     els.explainLiveConn.setAttribute('data-phase', dlive.phase);
-    els.explainLiveSpeak.textContent = dlive.speaking ? '話しています' : '待機中';
+    els.explainLiveSpeak.textContent = demoRun ? (dlive.speaking ? '話しています（デモ・音は出ません）' : '待機中（デモ）') : dlive.speaking ? '話しています' : '待機中';
     els.explainLiveSpeak.setAttribute('data-speaking', dlive.speaking ? '1' : '0');
     // 「マイクで質問する」ONの稼働中は「マイクをミュート」ボタンを表示する
     els.explainLiveMute.hidden = !(dlive.active && dlive.micOn);
@@ -5286,6 +5389,7 @@
     els.explainEngine.disabled = lock;
     els.explainLiveVoice.disabled = lock;
     els.explainLiveMic.disabled = lock;
+    updateDocLiveNotice();
     updateDocLiveMeter();
   }
 
@@ -5393,9 +5497,11 @@
       if (dlive.wait !== w || w.gotDelta) return;
       if (!w.retried) {
         w.retried = true;
+        sendDoc({ type: 'session.instructions.append', delegation_id: null, content: '今すぐ日本語で話し始めてください。この直後に渡す内容（commentary）を、省略せずに声に出してください。' });
         sendLiveChunks(w);
         armLiveStart(w);
       } else {
+        if (!dlive.demo) showDocLiveError('GPT-Live に説明を渡しましたが、30秒待っても話し始めませんでした。テキストでの説明は続けます。\n' + docLiveDiagText());
         finishLiveWait(w);
       }
     }, DOC_START_MS);
@@ -5427,6 +5533,7 @@
     var w = dlive.wait;
     if (w && !w.gotDelta) {
       w.gotDelta = true;
+      if (!dlive.demo) clearDocLiveError(); // 話し始めたので、以前の警告を消す
       if (w.timer) { clearTimeout(w.timer); w.timer = null; }
     }
     updateDocLiveUi();
@@ -5610,7 +5717,9 @@
         else finalizeDocLive({ error: 'GPT-Live のセッションが終了しました。' });
         break;
       case 'error':
-        finalizeDocLive({ error: voiceErrorText(ev) });
+        // error は個々の操作の失敗でも届き、セッションの終了は session.closed / 切断で通知される。接続後は表示だけして継続する
+        if (dlive.phase === 'connecting') finalizeDocLive({ error: voiceErrorText(ev) });
+        else if (dlive.phase === 'live') showDocLiveError(voiceErrorText(ev) + '\n接続は維持しています。');
         break;
       default:
         break;
@@ -5659,7 +5768,10 @@
   // WebRTC接続・入力音声・音声出力を確実に解放する（入力のトラックも停止）
   function teardownDocLiveMedia() {
     var pc = dlive.pc, dc = dlive.dc, stream = dlive.stream, audio = dlive.audioEl;
-    dlive.pc = null; dlive.dc = null; dlive.stream = null; dlive.audioEl = null;
+    var silentCtx = dlive.silentCtx;
+    dlive.pc = null; dlive.dc = null; dlive.stream = null; dlive.audioEl = null; dlive.silentCtx = null;
+    dlive.playBlocked = false; dlive.stats = null;
+    if (silentCtx) { try { silentCtx.close(); } catch (e) { /* 無視 */ } }
     try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* 無視 */ }
     try {
       if (pc && pc.getSenders) pc.getSenders().forEach(function (sd) { if (sd.track) sd.track.stop(); });
@@ -5766,8 +5878,25 @@
   }
 
   // 入力音声の取得。「マイクで質問する」ON のときだけ getUserMedia でマイクを取得する（拒否・未接続などは日本語エラーで reject）。
-  // OFF のときは無音の入力（トラック無し）で接続する。
-  function acquireDocInput(micOn) { return micOn ? getMicStream() : Promise.resolve(null); }
+  // OFF のときは、Web Audio で作った無音のトラックを送り続ける。GPT-Live は入力音声（無音を含む）が流れ続けることを前提にしており、
+  // トラック無しで接続すると自分から話し始めないおそれがあるため。マイクの許可は求めない。
+  function acquireDocInput(micOn) { return micOn ? getMicStream() : Promise.resolve(createSilentStream()); }
+
+  function createSilentStream() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      var ctx = new AC();
+      dlive.silentCtx = ctx;
+      var src = ctx.createOscillator(), gain = ctx.createGain(), dest = ctx.createMediaStreamDestination();
+      gain.gain.value = 0;
+      src.connect(gain);
+      gain.connect(dest);
+      src.start();
+      if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(function () { /* 無視 */ });
+      return dest.stream;
+    } catch (e) { return null; }
+  }
 
   function startDocLive() {
     var s = explain.session, doc = docs.doc;
@@ -5826,11 +5955,9 @@
       audio.autoplay = true;
       dlive.audioEl = audio;
       pc.ontrack = function (e) {
-        if (e.streams && e.streams[0]) {
-          audio.srcObject = e.streams[0];
-          var pr = audio.play ? audio.play() : null;
-          if (pr && pr.catch) pr.catch(function () { /* 自動再生の制限は無視 */ });
-        }
+        // ストリームに紐付かないトラックで届く場合にも再生できるようにする
+        audio.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
+        playDocAudio();
       };
       pc.onconnectionstatechange = function () {
         if (!alive() || pc.connectionState !== 'failed') return;
@@ -5849,6 +5976,7 @@
         if (!alive()) return;
         var ev = null;
         try { ev = JSON.parse(m.data); } catch (e) { return; }
+        if (ev && window.console && console.debug) console.debug('[AI Talk Arena] 資料説明 event:', ev.type, ev.type === 'error' ? ev.error : '');
         handleDocEvent(ev);
       };
       dc.onclose = function () {
@@ -5897,6 +6025,7 @@
   });
 
   els.explainLiveMute.addEventListener('click', toggleDocUserMute);
+  els.explainLiveNoticeBtn.addEventListener('click', onDocLiveNoticeClick);
   els.explainStart.addEventListener('click', startExplain);
   els.explainPause.addEventListener('click', togglePauseExplain);
   els.explainPrev.addEventListener('click', function () { gotoSlide(explain.current - 1); });
