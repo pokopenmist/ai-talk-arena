@@ -412,7 +412,7 @@
       <input type="password" id="voice-api-key" placeholder="音声用のOpenAI APIキーを入力" autocomplete="new-password" spellcheck="false">
       <button type="button" id="toggle-voice-key" class="secondary" aria-pressed="false">表示</button>
     </div>
-    <div class="hint">音声機能（GPT-Live）専用のキーです。空欄の場合、上のプロバイダが「OpenAI互換」でベースURLが OpenAI 公式（api.openai.com）なら、上のAPIキーを音声にも使います。Anthropic のキーは音声には使えないため、ここに OpenAI のキーを入力してください。</div>
+    <div class="hint">音声機能（GPT-Live）専用のキーです。空欄の場合、上のプロバイダが「OpenAI互換」でベースURLが OpenAI 公式（api.openai.com）なら、上のAPIキーを音声にも使います。Anthropic のキーは音声には使えないため、ここに OpenAI のキーを入力してください。資料説明を GPT-Live で行う場合は、上のAPIキーが空でも、このキーだけで説明文の生成と読み上げの両方ができます。</div>
 
     <label for="voice-model">音声モデル</label>
     <input type="text" id="voice-model" placeholder="例: gpt-live-1.1" autocomplete="off" spellcheck="false">
@@ -493,7 +493,7 @@
           <option value="browser">ブラウザ読み上げ</option>
           <option value="live">GPT-Live</option>
         </select>
-        <div class="hint">「ブラウザ読み上げ」はブラウザの音声合成、「GPT-Live」は OpenAI GPT-Live の声で説明・回答を話します（音声用 OpenAI APIキーが必要。未設定の間は音声デモモード）。</div>
+        <div class="hint">「ブラウザ読み上げ」はブラウザの音声合成、「GPT-Live」は OpenAI GPT-Live の声で説明・回答を話します（音声用 OpenAI APIキーが必要。未設定の間は音声デモモード）。「GPT-Live」では、上部の設定の「APIキー」が空なら、説明文・回答文の生成（「ページ画像もAIに送る」がONなら画像も）にも音声用の OpenAI キーを使います。</div>
 
         <div id="explain-browser-box">
         <div class="check-row">
@@ -1033,7 +1033,7 @@
   // ---- API接続設定（ブラウザ内ストレージに保存） ----
   var PROVIDERS = {
     anthropic: { label: 'Anthropic', model: 'claude-sonnet-5-5', baseUrl: '' },
-    openai: { label: 'OpenAI互換', model: 'gpt-4o-mini', baseUrl: 'https://api.openai.com/v1' }
+    openai: { label: 'OpenAI互換', model: 'gpt-6-luna', baseUrl: 'https://api.openai.com/v1' }
   };
   var STORAGE_KEY = 'aiTalkArena.settings.v1';
   var memoryStore = null; // localStorage が使えない環境用のフォールバック
@@ -1095,6 +1095,13 @@
     } catch (e) { return ''; }
   }
 
+  // 資料説明を GPT-Live で行うとき、テキスト用APIキーが空なら、説明文・回答文の生成にも音声用 OpenAI キーを使う。
+  // 独自のベースURLを設定している場合は、利用者が選んだ接続先を変えないよう対象外にする。
+  function docUsesVoiceKey(s) {
+    if (app.mode !== 'doc' || docEngine() !== 'live' || s.demo === true || s.apiKey || !s.voiceKey) return false;
+    return s.provider !== 'openai' || liveKey({ provider: 'openai', apiKey: s.voiceKey, baseUrl: s.baseUrl }) !== '';
+  }
+
   // 音声機能で使えるキーが無いときの案内（理由と対処）
   function missingVoiceKeyMessage(s) {
     if (els.voiceApiKey.value.trim()) return '「音声用 OpenAI APIキー」は入力されていますが、まだ保存されていません。「設定」を開いてキーを入力し、「保存」を押してください。';
@@ -1134,6 +1141,9 @@
       var info = voiceBadgeInfo();
       els.badge.textContent = info.text;
       if (info.cls) els.badge.classList.add(info.cls);
+    } else if (docUsesVoiceKey(s)) {
+      els.badge.textContent = 'APIモード: 説明文も OpenAI で生成（音声用キーを使用 / ' + PROVIDERS.openai.model + '）';
+      els.badge.classList.add('api');
     } else if (isDemo(s)) {
       els.badge.textContent = 'デモモード（APIは呼び出しません）';
     } else if (!s.apiKey) {
@@ -1281,8 +1291,15 @@
   // 会話開始時点の接続設定を取り出す
   function getRunConfig() {
     var s = loadSettings();
+    if (docUsesVoiceKey(s)) {
+      // 参加者別のモデル名は別プロバイダ用の可能性があるため使わない（fixedModel）
+      return { demo: false, provider: 'openai', apiKey: s.voiceKey, model: PROVIDERS.openai.model, baseUrl: PROVIDERS.openai.baseUrl, fixedModel: true };
+    }
     if (isDemo(s)) return { demo: true };
-    if (!s.apiKey) return { error: 'APIキーを設定してください（「設定」から入力するか、デモモードをONにしてください）' };
+    if (!s.apiKey) {
+      return { error: 'APIキーを設定してください（「設定」の一番上の「APIキー」に入力して保存するか、デモモードをONにしてください）' +
+        (s.voiceKey && app.mode === 'doc' && docEngine() !== 'live' ? '。音声用 OpenAI APIキーだけで使うには、「音声エンジン」で「GPT-Live」を選んでください' : '') };
+    }
     if (!s.model) return { error: 'モデル名を設定してください' };
     var cfg = { demo: false, provider: s.provider, apiKey: s.apiKey, model: s.model, baseUrl: '' };
     if (s.provider === 'openai') {
@@ -4872,7 +4889,7 @@
         demoText: demoExplanation(sp, doc, n, s.total),
         delay: demoDelay(n),
         prompt: cfg.demo ? null : buildExplainPrompt(s, doc, n, img),
-        model: sp.model || cfg.model,
+        model: (!cfg.fixedModel && sp.model) || cfg.model,
         maxTokens: 1024
       };
       return generate(s, req, gen.ctrl, gen);
@@ -5028,7 +5045,7 @@
         demoText: demoAnswer(sp, doc, n, s.total, q.text),
         delay: demoDelay(n + 3),
         prompt: cfg.demo ? null : buildAnswerPrompt({ speaker: s.speaker, total: s.total, fileName: s.fileName, history: s.history, cfg: cfg }, doc, n, q.text, img, q.entry),
-        model: sp.model || cfg.model,
+        model: (!cfg.fixedModel && sp.model) || cfg.model,
         maxTokens: 1024
       };
       return generate({ cfg: cfg }, req, gen.ctrl, gen);
@@ -5876,7 +5893,7 @@
     persistSettings(st);
   }
   [els.explainEngine, els.explainLiveVoice, els.explainLiveMic].forEach(function (el) {
-    el.addEventListener('change', function () { saveDocLiveSettings(); updateExplainUi(); });
+    el.addEventListener('change', function () { saveDocLiveSettings(); updateExplainUi(); updateBadge(); });
   });
 
   els.explainLiveMute.addEventListener('click', toggleDocUserMute);
