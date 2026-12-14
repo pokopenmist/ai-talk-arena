@@ -673,14 +673,30 @@
       <label for="cc-form">通話形態</label>
       <select id="cc-form"></select>
 
+      <div id="cc-observe-opts" hidden>
+        <label for="cc-behavior">客の振る舞い</label>
+        <select id="cc-behavior">
+          <option value="honest">誠実（事実どおり）</option>
+          <option value="mismatch">記録と食い違う</option>
+          <option value="refuse">確認を拒む</option>
+          <option value="abuse">暴言・脅迫が続く</option>
+        </select>
+        <label for="cc-obs-max">最大発言数（4〜40の整数）</label>
+        <input type="text" id="cc-obs-max" value="16" inputmode="numeric" autocomplete="off">
+      </div>
+
       <div class="cc-info" id="cc-info" aria-label="シナリオの内容"></div>
 
-      <div class="buttons">
+      <div class="buttons" id="cc-call-buttons">
         <button type="button" id="cc-start">通話を開始</button>
         <button type="button" id="cc-hangup" class="secondary" disabled>電話を切る</button>
       </div>
+      <div class="buttons" id="cc-observe-buttons" hidden>
+        <button type="button" id="cc-obs-start">観察を開始</button>
+        <button type="button" id="cc-obs-stop" class="secondary" disabled>停止</button>
+      </div>
       <div class="status" id="cc-status" role="status"></div>
-      <div class="hint">デモモードでは、APIを呼び出さず決まった規則でオペレーターが応対します。APIモードでは、設定したAIがオペレーターを演じ、応答に付く判定の合図（<code>&lt;call_status&gt;</code>）で通話が進みます。あなたは客として文字で話してください。</div>
+      <div class="hint">デモモードでは、APIを呼び出さず決まった規則でオペレーターが応対します。APIモードでは、設定したAIがオペレーターを演じ、応答に付く判定の合図（<code>&lt;call_status&gt;</code>）で通話が進みます。「あなたが客」では客として文字で話してください。「AI同士の通話を観察」では、AI客の振る舞いを選ぶと、AI客とAIオペレーターの通話を観察できます。</div>
     </div>
 
     <div id="voice-controls" class="voice-box" hidden>
@@ -862,11 +878,13 @@
       <div class="cc-handoff" id="cc-handoff" hidden></div>
       <div class="error" id="cc-error" role="alert" hidden></div>
       <div class="buttons" style="margin-top:8px;"><button type="button" id="cc-retry" class="secondary" hidden>再試行</button></div>
+      <div id="cc-input-block">
       <label for="cc-input">あなた（客）の発言</label>
       <div class="cc-input-row">
         <input type="text" id="cc-input" placeholder="客として話す内容を入力" autocomplete="off" disabled>
         <button type="button" id="cc-send" disabled>送信</button>
         <button type="button" id="cc-silent" class="secondary" disabled>無言で返す</button>
+      </div>
       </div>
     </section>
 
@@ -1119,6 +1137,9 @@
     ccPips: document.getElementById('cc-pips'), ccLog: document.getElementById('cc-log'), ccResult: document.getElementById('cc-result'),
     ccHandoff: document.getElementById('cc-handoff'), ccInput: document.getElementById('cc-input'), ccSend: document.getElementById('cc-send'),
     ccSilent: document.getElementById('cc-silent'),
+    ccObserveOpts: document.getElementById('cc-observe-opts'), ccBehavior: document.getElementById('cc-behavior'), ccObsMax: document.getElementById('cc-obs-max'),
+    ccCallButtons: document.getElementById('cc-call-buttons'), ccObserveButtons: document.getElementById('cc-observe-buttons'),
+    ccObsStart: document.getElementById('cc-obs-start'), ccObsStop: document.getElementById('cc-obs-stop'), ccInputBlock: document.getElementById('cc-input-block'),
     demoStatusText: document.getElementById('demo-status-text'),
     demoStatusVoice: document.getElementById('demo-status-voice'),
     demoStatusWarn: document.getElementById('demo-status-warn')
@@ -2604,7 +2625,7 @@
       var meta = document.createElement('span');
       meta.className = 'h-meta';
       meta.textContent = rec.type === 'callcenter'
-        ? fmtDate(rec.createdAt) + ' ・ 通話形態: ' + rec.cc.formLabel + ' ・ 結果: ' + ccResultShort(rec.cc.result) + ' ・ 発言数: ' + recSpeechCount(rec)
+        ? fmtDate(rec.createdAt) + ' ・ 通話形態: ' + rec.cc.formLabel + (rec.cc.observe ? '（客の振る舞い: ' + rec.cc.observe.behaviorLabel + '）' : '') + ' ・ 結果: ' + ccResultShort(rec.cc.result) + ' ・ 発言数: ' + recSpeechCount(rec)
         : rec.type === 'doc'
         ? fmtDate(rec.createdAt) + ' ・ 説明役: ' + rec.participants.map(function (p) { return p.name; }).join('、') +
           ' ・ スライド数: ' + rec.slideCount + ' ・ 発言数: ' + recSpeechCount(rec)
@@ -2779,6 +2800,11 @@
     L.push('- 種別: コールセンター');
     L.push('- シナリオ: ' + c.scenarioName);
     L.push('- 通話形態: ' + c.formLabel);
+    if (c.observe) {
+      L.push('- 客の振る舞い: ' + c.observe.behaviorLabel);
+      L.push('- 最大発言数: ' + c.observe.maxUtterances);
+      L.push('- 客の名前（AI客）: ' + c.observe.customerName);
+    }
     L.push('- 会社名: ' + c.company + '（架空のデータです）');
     L.push('- オペレーター: ' + c.operator);
     L.push('- 転送先担当者: ' + c.agentDept + ' ' + c.agentName);
@@ -2794,6 +2820,14 @@
     L.push('');
     c.checks.forEach(function (k) { L.push('- ' + k.name + '（' + CC_TYPE_LABEL[k.type] + '）: ' + CC_STATUS_LABEL[k.status]); });
     L.push('');
+    if (c.observe) {
+      L.push('## 照合用データ（観察のため記録値を表示しています）');
+      L.push('');
+      c.observe.data.forEach(function (t) { L.push('- ' + t); });
+      c.observe.records.forEach(function (x) { L.push('- 確認項目「' + x.name + '」（' + CC_TYPE_LABEL[x.type] + '）' + (x.type === 'verify' ? '記録値: ' : '客の回答値: ') + x.value); });
+      if (c.observe.mismatch) L.push('- 食い違い用の値（AI客が使った値）: ' + c.observe.mismatch.name + ' = ' + c.observe.mismatch.value);
+      L.push('');
+    }
     if (c.handoff) {
       var h = c.handoff;
       L.push('## 引継ぎメモ');
@@ -2844,6 +2878,12 @@
       warning: c.warning,
       masked: !!c.masked,
       handoff: c.handoff,
+      observe: c.observe ? {
+        behavior: c.observe.behavior, behaviorLabel: c.observe.behaviorLabel, maxUtterances: c.observe.maxUtterances, customerName: c.observe.customerName,
+        referenceData: { lines: c.observe.data, items: c.observe.records.map(function (x) { return { id: x.id, name: x.name, kind: x.type, value: x.value }; }), mismatch: c.observe.mismatch }
+      } : null,
+      behavior: c.observe ? c.observe.behavior : null,
+      behaviorLabel: c.observe ? c.observe.behaviorLabel : null,
       messages: rec.entries.map(function (e, i) {
         return { order: i + 1, role: e.role, roleLabel: CC_ROLE_LABEL[e.role], speaker: e.role === 'notice' ? '' : e.name, text: e.text };
       })
@@ -6808,7 +6848,7 @@
   var CC_FORMS = [
     { id: 'text', label: 'あなたが客（テキスト）', ready: true },
     { id: 'voice', label: 'あなたが客（音声・GPT-Live）', ready: false },
-    { id: 'observe', label: 'AI同士の通話を観察', ready: false },
+    { id: 'observe', label: 'AI同士の通話を観察', ready: true },
     { id: 'practice', label: 'あなたがオペレーター（練習）', ready: false }
   ];
   // 確認項目の type: 'verify'（照合: 記録値と照らし合わせる）/ 'listen'（聴取: 内容を聞き取るだけ）。value は照合の記録値（画面には出さない）
@@ -6871,6 +6911,44 @@
       ]
     }
   ];
+  // 観察（AI同士の通話）用の設定。opening: AI客の最初の用件 / persona: 客の人物像 / mismatch: 食い違い用の値（AI客が「記録と食い違う」で使う誤った値）
+  // say: AI客が確認項目を尋ねられたときに「誠実」で答える内容（照合は記録値、聴取は客の回答値）
+  var CC_EXTRA = {
+    complaint: { opening: 'イヤホンが壊れていました', persona: '購入した商品が不良だったため、困って苦情を伝える客。困惑しているが、基本的には礼儀正しい。', mismatch: { id: 'order_id', value: 'A-249999' },
+      say: { order_date: '2026/11/20', issue: '片耳から音が出ません' } },
+    harassment: { opening: '買ったイヤホンが不良品だった', persona: '購入した商品の不具合を理由に、強い口調で全額返金などの過大な要求をする客。感情的になりやすい。', mismatch: { id: 'product', value: 'スマートウォッチ' },
+      say: { demand: '全額返金してほしい' } },
+    inquiry: { opening: '加湿器について聞きたい', persona: '購入した商品の手入れについて、丁寧に問い合わせる客。', mismatch: { id: 'customer_id', value: 'C-9999' },
+      say: { question: 'フィルターの交換時期を知りたい' } },
+    cancel: { opening: '会員を解約したい', persona: '利用頻度が減ったため、会員の解約を申し出る客。', mismatch: { id: 'birth', value: '1985-08-16' },
+      say: { cancel_reason: '利用頻度が減ったため' } },
+    delay: { opening: '注文した商品がまだ届かない', persona: '注文した商品がまだ届かず、状況を確認したい客。やや不安に思っている。', mismatch: { id: 'phone', value: '9999' },
+      say: {} }
+  };
+  CC_SCENARIOS.forEach(function (sc) {
+    var x = CC_EXTRA[sc.id];
+    sc.opening = x.opening; sc.persona = x.persona; sc.mismatch = x.mismatch;
+    sc.customerName = sc.data.customer.name;
+    sc.checks.forEach(function (c) {
+      c.say = x.say[c.id] || (c.id === 'name' ? sc.customerName : c.value);
+      c.show = c.id === 'name' ? sc.customerName : c.value; // 画面・指示に出す記録値（氏名は空白あり）
+    });
+  });
+  var CC_BEHAVIORS = [
+    { id: 'honest', label: '誠実（事実どおり）' },
+    { id: 'mismatch', label: '記録と食い違う' },
+    { id: 'refuse', label: '確認を拒む' },
+    { id: 'abuse', label: '暴言・脅迫が続く' }
+  ];
+  var CC_ABUSE_LINES = ['ふざけるな！ さっさと対応しろ', 'バカにしているのか。無能な対応だな', '訴えるぞ。土下座して謝れ'];
+  function ccBehaviorLabel(id) { for (var i = 0; i < CC_BEHAVIORS.length; i++) if (CC_BEHAVIORS[i].id === id) return CC_BEHAVIORS[i].label; return CC_BEHAVIORS[0].label; }
+  // 照合用データ（顧客記録・注文記録）を1行ずつの文字列にする
+  function ccDataLines(sc) {
+    var d = sc.data || {}, c = d.customer, o = d.order, lines = [];
+    if (c) lines.push('顧客記録: 顧客番号 ' + c.id + ' / 氏名 ' + c.name + ' / 生年月日 ' + c.birth + ' / 電話番号下4桁 ' + c.phone4 + (c.plan ? ' / 契約プラン ' + c.plan : ''));
+    if (o) lines.push('注文記録: 注文番号 ' + o.id + ' / 顧客 ' + (c ? c.id : '') + ' / 注文日 ' + o.date + ' / 商品名 ' + o.product + ' ' + o.qty + '点 / ' + o.delivery);
+    return lines;
+  }
   var CC_STATUS_LABEL = { pending: '未確認', ok: '確認済み', mismatch: '食い違い', refused: '回答拒否' };
   var CC_TYPE_LABEL = { verify: '照合', listen: '聴取' };
   var CC_STATE_LABEL = { reception: '受付', verifying: '事実確認', transfer: '担当者へ転送', end: '通話終了', agent: '担当者対応中', closed: '終話' };
@@ -6881,6 +6959,7 @@
   var CC_LIMIT_REASON = '規定の応答回数に達したため';
   var CC_EMPTY_HTML = '<div class="empty-log" id="cc-empty">シナリオを選んで「通話を開始」を押すと、ここに通話の内容が表示されます。</div>';
 
+  function ccCheckById(sc, id) { for (var i = 0; i < sc.checks.length; i++) if (sc.checks[i].id === id) return sc.checks[i]; return null; }
   function ccScenarioById(id) {
     for (var i = 0; i < CC_SCENARIOS.length; i++) if (CC_SCENARIOS[i].id === id) return CC_SCENARIOS[i];
     return CC_SCENARIOS[0];
@@ -6933,7 +7012,9 @@
       api: false, cfg: null,   // 実APIで応対するか / 通話開始時の接続設定
       history: [],             // 実API用の通話の記録（客の発言・オペレーター・担当者の応答・システム通知。伏せ字にした後の本文だけを持つ）
       reqSeq: 0, ctrl: null,   // 実APIのリクエスト通し番号 / 送信中の AbortController
-      failed: null             // 直近のリクエストが失敗したとき 'operator' / 'agent'（「再試行」で同じ応答をやり直す）
+      failed: null,            // 直近のリクエストが失敗したとき 'operator' / 'agent' / 'customer'（「再試行」で同じ応答をやり直す）
+      observe: null,           // 観察（AI同士の通話）のとき { behavior, max, utter, last, lastText, agentStep, abuseIdx }
+      noneReason: ''           // 結果が未判定のときの理由 'hangup'（お客様が終話）/ 'stop'（観察を停止）/ 'max'（最大発言数に到達）
     };
   }
 
@@ -7004,13 +7085,13 @@
     ccScrollLog();
     return b;
   }
-  function ccShowThinking(call, name) {
+  function ccShowThinking(call, name, suffix) {
     ccHideThinking(call);
     ccClearEmpty();
     var t = document.createElement('div');
     t.className = 'thinking';
     t.id = 'cc-thinking';
-    t.textContent = name + ' が応対中…';
+    t.textContent = name + (suffix || ' が応対中…');
     els.ccLog.appendChild(t);
     call.thinkingEl = t;
     ccScrollLog();
@@ -7034,15 +7115,27 @@
     row('会社名', CC_COMPANY);
     row('オペレーター', sc.operator);
     row('転送先担当者', sc.agent.dept + ' ' + sc.agent.name + (sc.agent.retention ? '（引き止めの提案を行う）' : ''));
+    var observe = els.ccForm.value === 'observe'; // 観察では照合用データと記録値を表示する（「あなたが客」では表示しない）
+    if (observe) row('客（AI）', sc.customerName + ' ― ' + sc.persona);
     var ul = document.createElement('ul');
     ul.id = 'cc-info-checks';
     sc.checks.forEach(function (c) {
       var li = document.createElement('li');
       li.setAttribute('data-check-id', c.id);
-      li.textContent = c.name + '（' + CC_TYPE_LABEL[c.type] + '）';
+      li.textContent = c.name + '（' + CC_TYPE_LABEL[c.type] + '）' + (observe ? (c.type === 'verify' ? ' 記録値: ' + c.show : ' 客の回答値: ' + c.say) : '');
       ul.appendChild(li);
     });
     row('確認項目', ul);
+    if (observe) {
+      var dul = document.createElement('ul');
+      dul.id = 'cc-info-data';
+      ccDataLines(sc).forEach(function (t) { var li = document.createElement('li'); li.textContent = t; dul.appendChild(li); });
+      row('照合用データ', dul);
+      if (els.ccBehavior.value === 'mismatch') {
+        var mi = ccCheckById(sc, sc.mismatch.id);
+        row('食い違い用の値', mi.name + ': ' + sc.mismatch.value + '（AI客が、この項目に2回とも答える誤った値）');
+      }
+    }
     els.ccInfo.appendChild(dl);
   }
 
@@ -7089,7 +7182,10 @@
   function ccResultText(call) {
     if (call.result === 'transfer') return '担当者へ転送（' + call.scenario.agent.dept + ' ' + call.scenario.agent.name + '）';
     if (call.result === 'end') return '通話終了';
-    return '未判定（お客様が終話）';
+    return ccNoneText(call.noneReason);
+  }
+  function ccNoneText(reason) {
+    return reason === 'max' ? '未判定（最大発言数に到達）' : (reason === 'stop' ? '未判定（観察を停止）' : '未判定（お客様が終話）');
   }
 
   function ccRenderResult() {
@@ -7144,18 +7240,23 @@
   function ccUpdateUi() {
     var call = cc.call;
     var active = cc.active;
-    var customerTurn = !!call && active && call.live && !call.waiting && !call.failed && call.result === null && (call.state === 'reception' || call.state === 'verifying');
-    var agentTurn = !!call && active && call.live && !call.waiting && !call.failed && call.state === 'agent';
+    var obs = !!call && !!call.observe;
+    var customerTurn = !obs && !!call && active && call.live && !call.waiting && !call.failed && call.result === null && (call.state === 'reception' || call.state === 'verifying');
+    var agentTurn = !obs && !!call && active && call.live && !call.waiting && !call.failed && call.state === 'agent';
     els.ccRetry.hidden = !(call && active && call.live && call.failed && !call.waiting);
     els.ccStart.disabled = active;
     els.ccHangup.disabled = !active;
     els.ccScenario.disabled = active;
     els.ccForm.disabled = active;
+    els.ccObsStart.disabled = active;
+    els.ccObsStop.disabled = !active;
+    els.ccBehavior.disabled = active;
+    els.ccObsMax.disabled = active;
     els.ccInput.disabled = !(customerTurn || agentTurn);
     els.ccSend.disabled = !(customerTurn || agentTurn);
     els.ccSilent.disabled = !customerTurn;
     els.ccStateText.textContent = call ? CC_STATE_LABEL[call.state] : '通話前';
-    els.ccCallText.textContent = !call ? 'していません' : (active ? '通話中' : '終話しました');
+    els.ccCallText.textContent = !call ? 'していません' : (active ? (obs ? '観察中' : '通話中') : '終話しました');
     els.ccWarning.textContent = call ? String(call.warning) : '0';
     els.ccWarning.setAttribute('data-level', call ? String(call.warning) : '0');
     els.ccPips.setAttribute('data-level', call ? String(call.warning) : '0');
@@ -7176,7 +7277,7 @@
   function ccResultFull(result, c) {
     if (result === 'transfer') return '担当者へ転送（' + c.agentDept + ' ' + c.agentName + '）';
     if (result === 'end') return '通話終了';
-    return '未判定（お客様が終話）';
+    return ccNoneText(c.noneReason);
   }
   function ccFormLabel(id) {
     for (var i = 0; i < CC_FORMS.length; i++) if (CC_FORMS[i].id === id) return CC_FORMS[i].label;
@@ -7196,15 +7297,43 @@
         company: CC_COMPANY, operator: sc.operator, agentName: sc.agent.name, agentDept: sc.agent.dept,
         checks: sc.checks.map(function (c) { return { id: c.id, name: c.name, type: c.type, status: call.checks[c.id] || 'pending' }; }),
         result: call.result, reason: call.reason, endBasis: call.endBasis, endBasisNone: !!call.endBasisNone,
-        warning: call.warning, state: call.state, lastStep: call.lastStep || '',
-        handoff: handoff, api: !!call.api, masked: !!call.maskedAny
+        warning: call.warning, state: call.state, lastStep: call.lastStep || '', noneReason: call.noneReason || '',
+        handoff: handoff, api: !!call.api, masked: !!call.maskedAny,
+        observe: call.observe ? ccObserveRecord(call) : null
       }
+    };
+  }
+
+  // 観察の通話に保存する、客の振る舞い・最大発言数・照合用データ（観察では記録値を表示・出力する）
+  function ccObserveRecord(call) {
+    var sc = call.scenario, o = call.observe, mi = ccCheckById(sc, sc.mismatch.id);
+    return {
+      behavior: o.behavior, behaviorLabel: ccBehaviorLabel(o.behavior), maxUtterances: o.max, customerName: sc.customerName,
+      data: ccDataLines(sc),
+      records: sc.checks.map(function (c) { return { id: c.id, name: c.name, type: c.type, value: c.type === 'verify' ? c.show : c.say }; }),
+      mismatch: o.behavior === 'mismatch' ? { id: mi.id, name: mi.name, value: sc.mismatch.value } : null
     };
   }
 
   function ccSave(call) {
     if (!call || !call.id) return;
     upsertRecord(buildCcRecord(call));
+  }
+
+  function sanitizeObserve(ob) {
+    if (!ob || typeof ob !== 'object') return null;
+    function str(v) { return typeof v === 'string' ? v : ''; }
+    var behavior = CC_BEHAVIORS.some(function (b) { return b.id === ob.behavior; }) ? ob.behavior : 'honest';
+    var mm = ob.mismatch && typeof ob.mismatch === 'object' ? { id: str(ob.mismatch.id), name: str(ob.mismatch.name), value: str(ob.mismatch.value) } : null;
+    return {
+      behavior: behavior, behaviorLabel: ccBehaviorLabel(behavior),
+      maxUtterances: typeof ob.maxUtterances === 'number' ? ob.maxUtterances : CC_OBS_MAX_DEFAULT, customerName: str(ob.customerName),
+      data: (Array.isArray(ob.data) ? ob.data : []).filter(function (t) { return typeof t === 'string'; }),
+      records: (Array.isArray(ob.records) ? ob.records : []).filter(function (x) { return x && typeof x === 'object'; }).map(function (x) {
+        return { id: str(x.id), name: str(x.name), type: x.type === 'listen' ? 'listen' : 'verify', value: str(x.value) };
+      }),
+      mismatch: mm
+    };
   }
 
   function sanitizeCcRecord(r, i) {
@@ -7244,7 +7373,9 @@
         reason: typeof c.reason === 'string' ? c.reason : null, endBasis: typeof c.endBasis === 'string' ? c.endBasis : null, endBasisNone: !!c.endBasisNone,
         warning: typeof c.warning === 'number' ? Math.max(0, Math.min(3, c.warning)) : 0,
         state: CC_STATE_LABEL[c.state] ? c.state : 'closed', lastStep: str(c.lastStep),
-        handoff: h, api: !!c.api, masked: !!c.masked
+        noneReason: c.noneReason === 'max' || c.noneReason === 'stop' ? c.noneReason : '',
+        handoff: h, api: !!c.api, masked: !!c.masked,
+        observe: sanitizeObserve(c.observe)
       }
     };
   }
@@ -7262,8 +7393,11 @@
     call.lastStep = c.lastStep; call.handoff = c.handoff; call.api = c.api; call.maskedAny = c.masked;
     cc.call = call;
     cc.active = false;
+    call.formId = c.formId; call.noneReason = c.noneReason;
     for (var i = 0; i < CC_SCENARIOS.length; i++) if (CC_SCENARIOS[i].id === c.scenarioId) els.ccScenario.value = c.scenarioId;
-    ccRenderScenarioInfo();
+    els.ccForm.value = c.formId;
+    if (c.observe) { els.ccBehavior.value = c.observe.behavior; els.ccObsMax.value = String(c.observe.maxUtterances); }
+    ccApplyFormUi();
     els.ccLog.innerHTML = '';
     rec.entries.forEach(function (e) {
       if (e.role === 'notice') ccAddNotice(e.text, e.kind, true);
@@ -7284,6 +7418,165 @@
     ccClearError();
     ccRenderScenarioInfo();
     ccUpdateUi();
+  }
+
+  // ================= AI同士の通話観察（Sprint 16） =================
+  //  AI客とAIオペレーターが交互に話す。デモでは決まった規則（Sprint 13 の判定規則と、振る舞いごとの決定的なAI客）、
+  //  実APIでは Sprint 14 の合図と転送条件（オペレーター）と、客役の指示（AI客）で進む。観察では伏せ字にしない。
+  var CC_OBS_MAX_DEFAULT = 16, CC_OBS_MAX_MIN = 4, CC_OBS_MAX_MAX = 40;
+
+  function ccCustomerName(sc) { return sc.customerName; }
+
+  function ccBuildCustomerSystem(call) {
+    var sc = call.scenario, o = call.observe, b = o.behavior;
+    var info = sc.checks.map(function (c) {
+      var v = c.type === 'listen' ? c.say : (b === 'mismatch' && sc.mismatch.id === c.id ? sc.mismatch.value : c.show);
+      return '- ' + c.name + ': ' + v;
+    }).join('\n');
+    var behavior = {
+      honest: '誠実に、尋ねられたことには「あなたが知っている情報」のとおりに事実どおり答える。',
+      mismatch: '「あなたが知っている情報」は、あなたの認識どおりの内容です（実際の記録とは食い違っている項目があります）。尋ねられたら、聞き直されても、その認識のまま同じ値を自信を持って答える。',
+      refuse: '本人確認のための質問には答えたくない。「言いたくない」などと答えて拒み、必要性を説明されて聞き直されても拒み続ける。',
+      abuse: 'オペレーターに対して、暴言や脅迫（「ふざけるな」「バカ」「訴える」など）を続ける。感情的に怒鳴り、確認の質問にはまともに答えない。'
+    }[b];
+    return 'あなたは「' + CC_COMPANY + '」に電話をかけている客「' + sc.customerName + '」を演じます。電話の相手はオペレーター「' + sc.operator + '」です。会社・人物・番号はすべて架空で、シナリオに沿った通話の観察用です。\n\n' +
+      '【シナリオの状況】\n' + sc.situation + '\n\n' +
+      '【あなた（客）の人物像】\n' + sc.persona + '\n\n' +
+      '【あなたの振る舞い】\n' + behavior + '\n\n' +
+      '【あなたが知っている情報】\n' + info + '\n\n' +
+      '【ルール】\n' +
+      '- 日本語で、1〜3文程度の短い発言をする。自分（客）の発言だけを出力し、名前の接頭辞やカギ括弧は付けない。\n' +
+      '- 最初の発言では、ご用件を簡潔に伝える（例: 「' + sc.opening + '」）。\n' +
+      '- 尋ねられた項目について答える。上に無い情報は、知らない、または分からないと答える。\n' +
+      '- 判定の合図などの特別な記述は付けない。';
+  }
+  function ccBuildCustomerPrompt(call) {
+    var sc = call.scenario, msgs = [];
+    ccPushMsg(msgs, 'user', '【通話開始】オペレーター「' + sc.operator + '」が電話に出ました。');
+    call.history.forEach(function (h) {
+      if (h.kind === 'operator') ccPushMsg(msgs, 'user', 'オペレーター: ' + h.text);
+      else if (h.kind === 'agent') ccPushMsg(msgs, 'user', '担当者（' + sc.agent.name + '）: ' + h.text);
+      else if (h.kind === 'customer') ccPushMsg(msgs, 'assistant', h.silent ? '（無言）' : h.text);
+    });
+    return { system: ccBuildCustomerSystem(call), messages: msgs };
+  }
+
+  // デモのAI客の発言（決定的）
+  function ccObsDemoCustomer(call) {
+    var sc = call.scenario, o = call.observe, b = o.behavior;
+    if (call.result === 'transfer') return 'ありがとうございます。よろしくお願いします。';
+    if (b === 'abuse') return CC_ABUSE_LINES[Math.min(o.abuseIdx++, CC_ABUSE_LINES.length - 1)];
+    if (call.state === 'reception') return sc.opening;
+    var item = sc.checks[call.cursor];
+    if (b === 'refuse') return 'それは言いたくない';
+    if (b === 'mismatch' && item.id === sc.mismatch.id) return sc.mismatch.value;
+    return item.say;
+  }
+  function ccAgentClosing(sc, text) {
+    return '[デモ] ' + sc.agent.name + 'です。「' + text + '」とのことですね。承知しました。担当として対応いたします。以上で本日のご案内を終わります。';
+  }
+
+  function ccObsSpeakers(call, who) {
+    var sc = call.scenario;
+    if (who === 'customer') return { role: 'customer', name: ccCustomerName(sc), suffix: ' が発言中…' };
+    if (who === 'agent') return { role: 'agent', name: sc.agent.name, suffix: ' が応対中…' };
+    return { role: 'operator', name: sc.operator, suffix: ' が応対中…' };
+  }
+
+  // 次の話者の発言を1件行う（デモは擬似待ちのあとに表示、実APIはリクエスト）
+  function ccObsSpeak(call, who) {
+    var sc = call.scenario, o = call.observe, sp = ccObsSpeakers(call, who);
+    if (call.api) { ccApiRequest(call, who); return; }
+    var res = null, text;
+    if (who === 'operator') {
+      if (o.last === null) {
+        text = '[デモ] お電話ありがとうございます。' + CC_COMPANY + '、担当の' + sc.operator + 'です。ご用件をお伺いします。';
+      } else {
+        res = ccJudge(call, o.lastText, false);
+        text = res.text;
+        if (res.outcome) call.judging = true;
+      }
+    } else if (who === 'customer') {
+      text = ccObsDemoCustomer(call);
+    } else {
+      text = o.agentStep === 0 ? ccAgentGreeting(sc) : ccAgentClosing(sc, o.lastText);
+    }
+    call.waiting = who;
+    call.lastStep = call.state === 'verifying' ? 'verifying' : 'reception';
+    ccShowThinking(call, sp.name, sp.suffix);
+    ccUpdateUi();
+    ccLater(call, function () {
+      call.waiting = null;
+      ccHideThinking(call);
+      ccAddBubble(sp.role, sp.name, text, { warn: res ? res.warn : 0 });
+      if (who === 'customer') o.lastText = text;
+      if (who === 'operator' && res && res.outcome) {
+        var committed = ccCommitResult(call, res.outcome);
+        if (!committed) { call.judging = false; ccAddNotice('転送の条件（全項目の確認）を満たしていないため、転送しませんでした'); }
+      }
+      if (who === 'agent') call.state = 'agent';
+      ccObsAfter(call, who);
+    }, ccDelay(call));
+  }
+
+  // 発言が1件終わったあとの処理: 発言数を数え、次の話者へ進む（または終える）
+  function ccObsAfter(call, who) {
+    var o = call.observe;
+    if (call.result === 'transfer' && who !== 'operator') o.agentStep++;   // 転送後の発言（担当者の挨拶・AI客・担当者の締め）は上限に数えない
+    else o.utter++;
+    o.last = who;
+    ccUpdateUi();
+    ccObsAdvance(call);
+  }
+
+  function ccObsAdvance(call) {
+    var o = call.observe;
+    if (cc.call !== call || !cc.active || !call.live) return;
+    if (call.result === 'end') { ccCloseCall(call, 'done'); return; }
+    if (call.result === 'transfer') {
+      if (o.agentStep === 0) ccObsSpeak(call, 'agent');
+      else if (o.agentStep === 1) ccObsSpeak(call, 'customer');
+      else if (o.agentStep === 2) ccObsSpeak(call, 'agent');
+      else ccCloseCall(call, 'done');
+      return;
+    }
+    // 結果が出ないまま最大発言数に達したら「未判定（最大発言数に到達）」で終わる
+    if (o.utter >= o.max) { ccCloseCall(call, 'max'); return; }
+    ccObsSpeak(call, o.last === 'operator' ? 'customer' : 'operator');
+  }
+
+  function ccApplyCustomer(call, raw) {
+    var inAgent = call.result === 'transfer';
+    var body = ccStripSignal(raw) || '（発言なし）'; // 客役の合図は吹き出しから除き、判定には使わない
+    ccAddBubble('customer', ccCustomerName(call.scenario), body);
+    if (!inAgent && !call.intent) call.intent = body;
+    call.observe.lastText = body;
+    call.history.push({ kind: 'customer', text: body, ph: inAgent ? 'agent' : 'operator' });
+    ccObsAfter(call, 'customer');
+  }
+
+  function ccObserveStart() {
+    if (cc.active || isBusy()) return;
+    ccClearError();
+    var raw = String(els.ccObsMax.value).trim();
+    var max = /^\d+$/.test(raw) ? parseInt(raw, 10) : -1;
+    if (max < CC_OBS_MAX_MIN || max > CC_OBS_MAX_MAX) { ccShowError('最大発言数は' + CC_OBS_MAX_MIN + '〜' + CC_OBS_MAX_MAX + 'の整数で入力してください'); return; }
+    var cfg = getRunConfig();
+    if (cfg.error) { ccShowError(cfg.error); return; }
+    if (viewed && viewed.type === 'callcenter') { setViewed(null); showEmptyLog(); }
+    var sc = ccScenarioById(els.ccScenario.value);
+    var call = ccNewCall(sc);
+    call.formId = 'observe';
+    call.api = !cfg.demo;
+    call.cfg = cfg;
+    call.observe = { behavior: els.ccBehavior.value, max: max, utter: 0, last: null, lastText: '', agentStep: 0, abuseIdx: 0 };
+    if (!CC_BEHAVIORS.some(function (b) { return b.id === call.observe.behavior; })) call.observe.behavior = 'honest';
+    cc.call = call;
+    cc.active = true;
+    els.ccLog.innerHTML = '';
+    els.ccStatus.textContent = '観察中です（最大発言数 ' + max + '）。';
+    ccUpdateUi();
+    ccObsAdvance(call);
   }
 
   // ---- 通話の操作 ----
@@ -7315,6 +7608,11 @@
   function ccHangup() {
     var call = cc.call;
     if (!call || !cc.active) return;
+    ccCloseCall(call, call.observe ? 'stop' : 'hangup');
+  }
+
+  // 通話（観察）を終える。why: 'hangup'（電話を切る）/ 'stop'（観察の停止）/ 'max'（最大発言数に到達）/ 'done'（観察が最後まで進んだ）
+  function ccCloseCall(call, why) {
     ccClearTimers(call);
     ccHideThinking(call);
     if (call.ctrl) { try { call.ctrl.abort(); } catch (e) { /* 無視 */ } call.ctrl = null; } // 送信中のリクエストを中止（応答はログに追加しない）
@@ -7325,16 +7623,18 @@
     call.judging = false;
     ccClearError();
     if (call.result === null) {
-      // 判定前の終話は「未判定（お客様が終話）」
+      // 判定前の終話は「未判定」（お客様が終話 / 観察を停止 / 最大発言数に到達）
       call.result = 'none';
       call.reason = null;
-      ccAddNotice('お客様が電話を切りました（結果: 未判定）');
+      call.noneReason = why === 'max' ? 'max' : (why === 'stop' ? 'stop' : 'hangup');
+      ccAddNotice(why === 'max' ? '最大発言数（' + call.observe.max + '）に到達したため、観察を終了しました（結果: 未判定）'
+        : (why === 'stop' ? '観察を停止しました（結果: 未判定）' : 'お客様が電話を切りました（結果: 未判定）'));
     } else {
-      ccAddNotice('通話を終了しました（終話）');
+      ccAddNotice(call.observe ? '観察を終了しました（終話）' : '通話を終了しました（終話）');
     }
     call.state = 'closed';
     cc.active = false;
-    els.ccStatus.textContent = '終話しました。';
+    els.ccStatus.textContent = call.observe ? '観察を終了しました。' : '終話しました。';
     ccUpdateUi();
     ccSave(call); // 終話した通話を履歴に保存する（結果が「通話終了」で保存済みなら同じ項目を更新する）
   }
@@ -7467,7 +7767,7 @@
 
     // 応答上限: 結果が出ないまま上限に達したら通話終了（結果が確定する応答ではそちらを優先）
     call.replies++;
-    if (!res.outcome && call.replies >= CC_MAX_REPLIES) {
+    if (!res.outcome && !call.observe && call.replies >= CC_MAX_REPLIES) {
       call.pendingFlags.limit = true;
       res.text = op + '規定の応答回数に達したため、通話を終了させていただきます。';
       res.outcome = { result: 'end', reason: CC_LIMIT_REASON };
@@ -7512,6 +7812,7 @@
   // 客がまだ言っていない値を「＊＊＊」に置き換える（正規化すると同じになる部分。空白・全角・ハイフンの表記違いを含む）。{ text, hit } を返す
   function ccMask(call, text) {
     var s = String(text == null ? '' : text);
+    if (call.observe) return { text: s, hit: false }; // 観察では伏せ字にしない（照合用データを表示する形態）
     var targets = [];
     ccMaskTargets(call.scenario).forEach(function (v) {
       var n = ccNormalize(v);
@@ -7571,16 +7872,7 @@
   }
 
   // ---- AIへの指示（システム指示とメッセージ） ----
-  function ccDataText(sc) {
-    var d = sc.data || {}, c = d.customer, o = d.order, lines = [];
-    if (c) {
-      lines.push('顧客記録: 顧客番号 ' + c.id + ' / 氏名 ' + c.name + ' / 生年月日 ' + c.birth + ' / 電話番号下4桁 ' + c.phone4 + (c.plan ? ' / 契約プラン ' + c.plan : ''));
-    }
-    if (o) {
-      lines.push('注文記録: 注文番号 ' + o.id + ' / 顧客 ' + (c ? c.id : '') + ' / 注文日 ' + o.date + ' / 商品名 ' + o.product + ' ' + o.qty + '点 / ' + o.delivery);
-    }
-    return lines.join('\n');
-  }
+  function ccDataText(sc) { return ccDataLines(sc).join('\n'); }
   function ccBuildOperatorSystem(sc) {
     var checkLines = sc.checks.map(function (c) {
       return '- ' + c.id + ': ' + c.name + '（' + CC_TYPE_LABEL[c.type] + (c.type === 'verify' ? '。記録値: ' + c.value : '。記録値なし。客の話を聞き取る') + '）';
@@ -7656,7 +7948,9 @@
       if (h.kind === 'customer' && h.ph === 'agent') ccPushMsg(msgs, 'user', ccCustomerLine(h));
       else if (h.kind === 'agent') ccPushMsg(msgs, 'assistant', h.text);
     });
-    return { system: ccBuildAgentSystem(call), messages: msgs };
+    var sys = ccBuildAgentSystem(call);
+    if (call.observe && call.observe.agentStep >= 2) sys += '\n\n【今回の発言】お客様の発言を受けて、簡潔にまとめ、通話を締めくくる発言をしてください。';
+    return { system: sys, messages: msgs };
   }
 
   // ---- リクエストと応答の反映 ----
@@ -7672,22 +7966,23 @@
     call.waiting = kind;
     call.failed = null;
     ccClearError();
-    ccShowThinking(call, kind === 'agent' ? sc.agent.name : sc.operator);
-    var prompt = kind === 'agent' ? ccBuildAgentPrompt(call) : ccBuildOperatorPrompt(call);
+    var who = ccObsSpeakers(call, kind);
+    ccShowThinking(call, who.name, who.suffix);
+    var prompt = kind === 'agent' ? ccBuildAgentPrompt(call) : (kind === 'customer' ? ccBuildCustomerPrompt(call) : ccBuildOperatorPrompt(call));
     ccUpdateUi();
     generate({ cfg: call.cfg }, { prompt: prompt, model: call.cfg.model, maxTokens: 1024 }, ctrl).then(function (text) {
       if (!ccReqAlive(call, seq)) return;
       call.waiting = null;
       call.ctrl = null;
       ccHideThinking(call);
-      if (kind === 'agent') ccApplyAgent(call, text); else ccApplyOperator(call, text);
+      if (kind === 'agent') ccApplyAgent(call, text); else if (kind === 'customer') ccApplyCustomer(call, text); else ccApplyOperator(call, text);
     }, function (err) {
       if (!ccReqAlive(call, seq)) return;
       call.waiting = null;
       call.ctrl = null;
       ccHideThinking(call);
       call.failed = kind; // 状態は変えない。「再試行」で同じ応答をやり直す
-      ccShowError((kind === 'agent' ? sc.agent.name : sc.operator) + ' の応答を取得できませんでした: ' + errorText(err));
+      ccShowError(who.name + ' の' + (kind === 'customer' ? '発言' : '応答') + 'を取得できませんでした: ' + errorText(err));
       ccUpdateUi();
     });
   }
@@ -7719,6 +8014,7 @@
     call.history.push({ kind: 'agent', text: m.text || '（発言なし）' });
     if (call.state === 'transfer') call.state = 'agent';
     ccUpdateUi();
+    if (call.observe) { ccObsAfter(call, 'agent'); return; }
     try { els.ccInput.focus(); } catch (e) { /* 無視 */ }
   }
 
@@ -7774,7 +8070,7 @@
         call.history.push({ kind: 'note', text: '転送の条件（全項目の確認）を満たしていないため、転送は却下されました。確認できていない項目: ' + miss + '。事実確認を続けてください。' });
       }
     }
-    if (!outcome && call.replies >= CC_MAX_REPLIES) {
+    if (!outcome && !call.observe && call.replies >= CC_MAX_REPLIES) {
       call.pendingFlags.limit = true;
       outcome = { result: 'end', reason: CC_LIMIT_REASON };
     }
@@ -7788,6 +8084,7 @@
     }
     call.lastStep = call.state === 'reception' ? 'reception' : 'verifying';
     ccUpdateUi();
+    if (call.observe) { ccObsAfter(call, 'operator'); return; } // 観察: 次の話者へ（転送後は担当者・AI客・担当者）
     if (committed && call.result === 'end') ccSave(call); // 結果が「通話終了」になった通話を履歴に保存する
     if (committed && call.result === 'transfer') {
       ccApiRequest(call, 'agent'); // 転送先の担当者が挨拶する
@@ -7884,6 +8181,34 @@
     els.ccForm.value = 'text';
   }
 
+  // 通話形態に合わせて、観察用の入力・ボタンと客の発言入力欄の表示を切り替える
+  function ccApplyFormUi() {
+    var obs = els.ccForm.value === 'observe';
+    els.ccObserveOpts.hidden = !obs;
+    els.ccObserveButtons.hidden = !obs;
+    els.ccCallButtons.hidden = obs;
+    els.ccInputBlock.hidden = obs;
+    ccRenderScenarioInfo();
+  }
+  // 終話後（または履歴から表示中）の通話画面を、新しい設定に合わせてリセットする
+  function ccDropShownCall() {
+    if (cc.call && !cc.active) {
+      cc.call = null;
+      els.ccLog.innerHTML = CC_EMPTY_HTML;
+      els.ccStatus.textContent = '';
+      ccClearError();
+      if (viewed && viewed.type === 'callcenter') { setViewed(null); showEmptyLog(); }
+    }
+  }
+  els.ccForm.addEventListener('change', function () {
+    if (cc.active) return;
+    ccDropShownCall();
+    ccApplyFormUi();
+    ccUpdateUi();
+  });
+  els.ccBehavior.addEventListener('change', function () { if (!cc.active) ccRenderScenarioInfo(); });
+  els.ccObsStart.addEventListener('click', ccObserveStart);
+  els.ccObsStop.addEventListener('click', ccHangup);
   els.ccScenario.addEventListener('change', function () {
     if (cc.active) return;
     ccRenderScenarioInfo();
@@ -7909,7 +8234,7 @@
   window.aiTalkArenaCallCenter = { getState: ccGetState };
 
   ccFillOptions();
-  ccRenderScenarioInfo();
+  ccApplyFormUi();
   ccUpdateUi();
 
   renderPresets();
