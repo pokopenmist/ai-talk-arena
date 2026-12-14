@@ -2426,6 +2426,7 @@
   }
 
   function sanitizeRecord(r, i) {
+    if (r && typeof r === 'object' && r.type === 'callcenter') return sanitizeCcRecord(r, i);
     if (!r || typeof r !== 'object' || !Array.isArray(r.entries) || !Array.isArray(r.participants)) return null;
     var parts = r.participants.filter(function (p) { return p && typeof p === 'object'; }).map(function (p, k) {
       return {
@@ -2545,6 +2546,7 @@
 
   function typeLabelOf(rec) {
     if (rec.type === 'doc') return '資料説明';
+    if (rec.type === 'callcenter') return 'コールセンター';
     return rec.type === 'duel' ? 'AI同士の音声議論' : (rec.type === 'voice' ? '音声対話' : 'テキスト会話');
   }
 
@@ -2556,13 +2558,18 @@
 
   function recSpeechCount(rec) {
     if (rec.type === 'doc') return rec.entries.length;
+    if (rec.type === 'callcenter') return rec.entries.filter(function (e) { return e.role !== 'notice'; }).length;
     return rec.entries.filter(function (e) { return e.kind === 'speech' || e.kind === 'user'; }).length;
   }
 
   function saveHistory(session) {
     if (!session || !session.id) return;
     if (session.type === 'doc' ? session.history.length === 0 : speechCount(session) === 0) return;
-    var rec = buildRecord(session);
+    upsertRecord(buildRecord(session));
+  }
+
+  // 履歴に保存する（同じ id があれば上書きするので、1つの会話・通話は1つの項目になる）
+  function upsertRecord(rec) {
     var found = false;
     for (var i = 0; i < historyItems.length; i++) {
       if (historyItems[i].id === rec.id) { historyItems[i] = rec; found = true; break; }
@@ -2587,7 +2594,7 @@
       main.className = 'history-main';
       var th = document.createElement('span');
       th.className = 'h-theme';
-      if (rec.type === 'voice' || rec.type === 'duel' || rec.type === 'doc') {
+      if (rec.type === 'voice' || rec.type === 'duel' || rec.type === 'doc' || rec.type === 'callcenter') {
         var tb = document.createElement('span');
         tb.className = 'h-type';
         tb.textContent = typeLabelOf(rec);
@@ -2596,7 +2603,9 @@
       th.appendChild(document.createTextNode(rec.theme || (rec.type === 'voice' ? '（テーマなし・自由に会話）' : '（テーマなし）')));
       var meta = document.createElement('span');
       meta.className = 'h-meta';
-      meta.textContent = rec.type === 'doc'
+      meta.textContent = rec.type === 'callcenter'
+        ? fmtDate(rec.createdAt) + ' ・ 通話形態: ' + rec.cc.formLabel + ' ・ 結果: ' + ccResultShort(rec.cc.result) + ' ・ 発言数: ' + recSpeechCount(rec)
+        : rec.type === 'doc'
         ? fmtDate(rec.createdAt) + ' ・ 説明役: ' + rec.participants.map(function (p) { return p.name; }).join('、') +
           ' ・ スライド数: ' + rec.slideCount + ' ・ 発言数: ' + recSpeechCount(rec)
         : fmtDate(rec.createdAt) + ' ・ ' + (rec.type === 'voice' ? '相手: ' : '参加者: ') +
@@ -2629,7 +2638,7 @@
   function setViewed(rec) {
     viewed = rec;
     if (rec) {
-      els.viewBanner.textContent = '履歴から表示中: ' + (rec.type === 'voice' || rec.type === 'duel' || rec.type === 'doc' ? '[' + typeLabelOf(rec) + '] ' : '') + '「' + (rec.theme || '（テーマなし）') + '」（' + fmtDate(rec.createdAt) + '）';
+      els.viewBanner.textContent = '履歴から表示中: ' + (rec.type === 'voice' || rec.type === 'duel' || rec.type === 'doc' || rec.type === 'callcenter' ? '[' + typeLabelOf(rec) + '] ' : '') + '「' + (rec.theme || '（テーマなし）') + '」（' + fmtDate(rec.createdAt) + '）';
       els.viewBanner.hidden = false;
     } else {
       els.viewBanner.textContent = '';
@@ -2650,6 +2659,20 @@
     if (!rec) return;
     clearError();
     state.session = null; // 履歴の表示中は、直前のセッションへの操作（まとめ生成・再試行）を行わない
+    if (rec.type === 'callcenter') {
+      // コールセンターの通話は、通話画面（チェックリスト・結果・引継ぎメモ・通話ログ）に読み取り専用で再表示する
+      if (app.mode !== 'callcenter') setAppMode('callcenter');
+      setViewed(rec);
+      clearLog();
+      addNotice('通話の内容は「通話画面」に表示しています（履歴の表示中は、通話の操作はできません）');
+      ccShowRecord(rec);
+      setStatus('履歴を表示しています（通話ログ ' + recSpeechCount(rec) + ' 件）');
+      updateSummaryBtn();
+      updateExportButtons();
+      renderHistory();
+      return;
+    }
+    if (cc.call && !cc.active && cc.call.viewing) ccResetView(); // 他の履歴を開くときは、履歴から表示していた通話の画面を閉じる
     setViewed(rec);
     clearLog();
     if (rec.type === 'doc') {
@@ -2710,6 +2733,7 @@
     if (!window.confirm('この履歴を削除しますか？\n「' + (rec.theme || '（テーマなし）') + '」\nこの操作は元に戻せません。')) return;
     historyItems = historyItems.filter(function (r) { return r.id !== id; });
     persistHistory();
+    if (cc.call && !cc.active && cc.call.id === id) ccResetView();
     if ((viewed && viewed.id === id) || (state.session && state.session.id === id)) resetDisplay();
     renderHistory();
   }
@@ -2719,6 +2743,7 @@
     if (!window.confirm('すべての履歴（' + historyItems.length + ' 件）を削除しますか？\nこの操作は元に戻せません。')) return;
     historyItems = [];
     persistHistory();
+    if (cc.call && !cc.active) ccResetView();
     if (viewed || state.session) resetDisplay();
     renderHistory();
   }
@@ -2744,6 +2769,87 @@
   function oneLine(s) { return String(s || '').replace(/\s*\n\s*/g, ' ').trim(); }
 
   var DOC_KIND_LABEL = { explain: '説明', question: '質問', answer: '回答' };
+
+  var CC_ROLE_LABEL = { customer: '客', operator: 'オペレーター', agent: '担当者', notice: '注記' };
+
+  function ccRecordToMarkdown(rec) {
+    var c = rec.cc, L = [];
+    L.push('# AI Talk Arena コールセンター通話ログ');
+    L.push('');
+    L.push('- 種別: コールセンター');
+    L.push('- シナリオ: ' + c.scenarioName);
+    L.push('- 通話形態: ' + c.formLabel);
+    L.push('- 会社名: ' + c.company + '（架空のデータです）');
+    L.push('- オペレーター: ' + c.operator);
+    L.push('- 転送先担当者: ' + c.agentDept + ' ' + c.agentName);
+    L.push('- 判定: ' + (c.api ? 'AI（実API）の合図' : 'デモの判定規則'));
+    L.push('- 日時: ' + fmtDate(rec.createdAt));
+    L.push('- 結果: ' + ccResultFull(c.result, c));
+    if (c.reason) L.push('- 理由: ' + oneLine(c.reason));
+    if (c.result === 'end' && c.endBasis) L.push('- 終了の根拠: ' + c.endBasis + (c.endBasisNone ? '（注意）' : ''));
+    L.push('- 警告回数: ' + c.warning);
+    if (c.masked) L.push('- 伏せ字: あり（客がまだ伝えていない記録の値を「' + CC_MASK + '」にしました）');
+    L.push('');
+    L.push('## 確認項目');
+    L.push('');
+    c.checks.forEach(function (k) { L.push('- ' + k.name + '（' + CC_TYPE_LABEL[k.type] + '）: ' + CC_STATUS_LABEL[k.status]); });
+    L.push('');
+    if (c.handoff) {
+      var h = c.handoff;
+      L.push('## 引継ぎメモ');
+      L.push('');
+      L.push('- シナリオ: ' + h.scenario);
+      L.push('- 用件: ' + oneLine(h.intent));
+      L.push('- 確認済みの項目:');
+      h.items.forEach(function (it) { L.push('  - ' + it.name + ': ' + oneLine(it.answer)); });
+      if (h.summary !== undefined) L.push('- 引継ぎ要約: ' + oneLine(h.summary));
+      L.push('- 判定理由: ' + oneLine(h.reason));
+      L.push('');
+    }
+    L.push('## 通話ログ');
+    L.push('');
+    rec.entries.forEach(function (e) {
+      L.push('### [' + CC_ROLE_LABEL[e.role] + '] ' + (e.role === 'notice' ? '' : e.name));
+      L.push('');
+      L.push(e.text);
+      L.push('');
+    });
+    return L.join('\n');
+  }
+
+  function ccRecordToJson(rec) {
+    var c = rec.cc;
+    var data = {
+      app: 'AI Talk Arena',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      type: 'callcenter',
+      typeLabel: 'コールセンター',
+      scenarioId: c.scenarioId,
+      scenarioName: c.scenarioName,
+      formId: c.formId,
+      formLabel: c.formLabel,
+      company: c.company,
+      operator: c.operator,
+      transferTarget: { name: c.agentName, department: c.agentDept },
+      judge: c.api ? 'api' : 'demo',
+      createdAt: new Date(rec.createdAt).toISOString(),
+      checks: c.checks.map(function (k) {
+        return { id: k.id, name: k.name, kind: k.type, kindLabel: CC_TYPE_LABEL[k.type], status: k.status, statusLabel: CC_STATUS_LABEL[k.status] };
+      }),
+      result: c.result,
+      resultLabel: ccResultFull(c.result, c),
+      reason: c.reason,
+      endBasis: c.result === 'end' ? c.endBasis : null,
+      warning: c.warning,
+      masked: !!c.masked,
+      handoff: c.handoff,
+      messages: rec.entries.map(function (e, i) {
+        return { order: i + 1, role: e.role, roleLabel: CC_ROLE_LABEL[e.role], speaker: e.role === 'notice' ? '' : e.name, text: e.text };
+      })
+    };
+    return JSON.stringify(data, null, 2);
+  }
 
   function docRecordToMarkdown(rec) {
     var sp = rec.participants[0] || { name: '' };
@@ -2800,6 +2906,7 @@
   }
 
   function recordToMarkdown(rec) {
+    if (rec.type === 'callcenter') return ccRecordToMarkdown(rec);
     if (rec.type === 'doc') return docRecordToMarkdown(rec);
     var debate = rec.mode === 'debate';
     var L = [];
@@ -2846,6 +2953,7 @@
   }
 
   function recordToJson(rec) {
+    if (rec.type === 'callcenter') return ccRecordToJson(rec);
     if (rec.type === 'doc') return docRecordToJson(rec);
     var data = {
       app: 'AI Talk Arena',
@@ -3016,6 +3124,14 @@
       if (explainLocked()) endExplain(); else requestDocLiveClose();
     }
     if (isBusy()) next = app.mode; // 実行中は切り替えない
+    if (next !== 'callcenter' && viewed && viewed.type === 'callcenter') {
+      // コールセンターの履歴表示は、コールセンターの画面を離れたら閉じる
+      cc.call = null;
+      els.ccLog.innerHTML = CC_EMPTY_HTML;
+      els.ccStatus.textContent = '';
+      setViewed(null);
+      showEmptyLog();
+    }
     app.mode = next;
     els.appModeText.checked = next === 'text';
     els.appModeVoice.checked = next === 'voice';
@@ -6813,6 +6929,7 @@
       lastStep: 'reception',
       pendingFlags: { silence: false, limit: false },
       handoff: null, timers: [], thinkingEl: null,
+      id: newId(), startedAt: Date.now(), log: [], maskedAny: false, viewing: false, formId: 'text',
       api: false, cfg: null,   // 実APIで応対するか / 通話開始時の接続設定
       history: [],             // 実API用の通話の記録（客の発言・オペレーター・担当者の応答・システム通知。伏せ字にした後の本文だけを持つ）
       reqSeq: 0, ctrl: null,   // 実APIのリクエスト通し番号 / 送信中の AbortController
@@ -6847,11 +6964,13 @@
   // ---- 表示 ----
   function ccScrollLog() { els.ccLog.scrollTop = els.ccLog.scrollHeight; }
   function ccClearEmpty() { var e = document.getElementById('cc-empty'); if (e && e.parentNode) e.parentNode.removeChild(e); }
-  function ccAddNotice(text) {
+  function ccAddNotice(text, kind, replay) {
     ccClearEmpty();
     var n = document.createElement('div');
     n.className = 'notice';
+    if (kind) n.setAttribute('data-kind', kind);
     n.textContent = text;
+    if (!replay && cc.call && cc.active) cc.call.log.push({ role: 'notice', name: '', text: text, kind: kind || '' });
     els.ccLog.appendChild(n);
     ccScrollLog();
   }
@@ -6859,6 +6978,7 @@
   function ccAddBubble(role, name, text, opts) {
     opts = opts || {};
     ccClearEmpty();
+    if (!opts.replay && cc.call && cc.active) cc.call.log.push({ role: role, name: name, text: text, silent: !!opts.silent, warn: opts.warn || 0 });
     var b = document.createElement('div');
     b.className = 'bubble cc-' + role + (opts.warn ? ' cc-warn' : '');
     b.setAttribute('data-role', role);
@@ -7049,12 +7169,130 @@
     updateHistoryControls();
   }
 
+  // ================= コールセンターの履歴（Sprint 15） =================
+  //  通話は履歴種別 `callcenter` として保存する。保存するのは、画面に出した（伏せ字にした後の）通話ログと、
+  //  確認項目の最終状態・結果・理由・終了の根拠・警告回数・引継ぎメモだけ。照合用データ・記録値・APIキーは保存しない。
+  function ccResultShort(result) { return result === 'transfer' ? '担当者へ転送' : (result === 'end' ? '通話終了' : '未判定'); }
+  function ccResultFull(result, c) {
+    if (result === 'transfer') return '担当者へ転送（' + c.agentDept + ' ' + c.agentName + '）';
+    if (result === 'end') return '通話終了';
+    return '未判定（お客様が終話）';
+  }
+  function ccFormLabel(id) {
+    for (var i = 0; i < CC_FORMS.length; i++) if (CC_FORMS[i].id === id) return CC_FORMS[i].label;
+    return CC_FORMS[0].label;
+  }
+
+  function buildCcRecord(call) {
+    var sc = call.scenario;
+    var handoff = call.handoff ? JSON.parse(JSON.stringify(call.handoff)) : null;
+    return {
+      id: call.id, theme: sc.name, mode: 'free', turns: 0, createdAt: call.startedAt, updatedAt: Date.now(),
+      participants: [],
+      entries: call.log.map(function (e) { return { role: e.role, name: e.name, text: e.text, silent: !!e.silent, warn: e.warn || 0, kind: e.kind || '' }; }),
+      type: 'callcenter',
+      cc: {
+        scenarioId: sc.id, scenarioName: sc.name, formId: call.formId, formLabel: ccFormLabel(call.formId),
+        company: CC_COMPANY, operator: sc.operator, agentName: sc.agent.name, agentDept: sc.agent.dept,
+        checks: sc.checks.map(function (c) { return { id: c.id, name: c.name, type: c.type, status: call.checks[c.id] || 'pending' }; }),
+        result: call.result, reason: call.reason, endBasis: call.endBasis, endBasisNone: !!call.endBasisNone,
+        warning: call.warning, state: call.state, lastStep: call.lastStep || '',
+        handoff: handoff, api: !!call.api, masked: !!call.maskedAny
+      }
+    };
+  }
+
+  function ccSave(call) {
+    if (!call || !call.id) return;
+    upsertRecord(buildCcRecord(call));
+  }
+
+  function sanitizeCcRecord(r, i) {
+    if (!r || !Array.isArray(r.entries) || !r.cc || typeof r.cc !== 'object') return null;
+    var c = r.cc;
+    function str(v, d) { return typeof v === 'string' ? v : (d || ''); }
+    var checks = (Array.isArray(c.checks) ? c.checks : []).filter(function (k) { return k && typeof k === 'object' && typeof k.id === 'string'; }).map(function (k) {
+      return { id: k.id, name: str(k.name, k.id), type: k.type === 'listen' ? 'listen' : 'verify', status: CC_STATUS_LABEL[k.status] ? k.status : 'pending' };
+    });
+    var h = null;
+    if (c.handoff && typeof c.handoff === 'object') {
+      h = {
+        scenario: str(c.handoff.scenario), intent: str(c.handoff.intent), reason: str(c.handoff.reason), masked: !!c.handoff.masked,
+        items: (Array.isArray(c.handoff.items) ? c.handoff.items : []).filter(function (it) { return it && typeof it === 'object'; }).map(function (it) { return { name: str(it.name), answer: str(it.answer) }; })
+      };
+      if (typeof c.handoff.summary === 'string') h.summary = c.handoff.summary;
+    }
+    var formId = CC_FORMS.some(function (f) { return f.id === c.formId; }) ? c.formId : 'text';
+    return {
+      id: typeof r.id === 'string' && r.id ? r.id : 'legacy' + i,
+      theme: str(r.theme, str(c.scenarioName)), mode: 'free', turns: 0,
+      createdAt: typeof r.createdAt === 'number' ? r.createdAt : 0,
+      updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : 0,
+      participants: [],
+      entries: r.entries.filter(function (e) { return e && typeof e === 'object' && typeof e.text === 'string'; }).map(function (e) {
+        return {
+          role: CC_ROLE_LABEL[e.role] ? e.role : 'notice', name: str(e.name), text: e.text, silent: !!e.silent,
+          warn: typeof e.warn === 'number' ? e.warn : 0, kind: str(e.kind)
+        };
+      }),
+      type: 'callcenter', voiceName: '', voiceModel: '', fileName: '', docKind: '', slideCount: 0,
+      cc: {
+        scenarioId: str(c.scenarioId), scenarioName: str(c.scenarioName, str(r.theme)), formId: formId, formLabel: ccFormLabel(formId),
+        company: str(c.company, CC_COMPANY), operator: str(c.operator), agentName: str(c.agentName), agentDept: str(c.agentDept),
+        checks: checks,
+        result: c.result === 'transfer' || c.result === 'end' ? c.result : 'none',
+        reason: typeof c.reason === 'string' ? c.reason : null, endBasis: typeof c.endBasis === 'string' ? c.endBasis : null, endBasisNone: !!c.endBasisNone,
+        warning: typeof c.warning === 'number' ? Math.max(0, Math.min(3, c.warning)) : 0,
+        state: CC_STATE_LABEL[c.state] ? c.state : 'closed', lastStep: str(c.lastStep),
+        handoff: h, api: !!c.api, masked: !!c.masked
+      }
+    };
+  }
+
+  // 履歴の通話を、通話画面に読み取り専用で再表示する（元と同じ順序・本文・見た目）
+  function ccShowRecord(rec) {
+    var c = rec.cc;
+    var sc = { id: c.scenarioId, name: c.scenarioName, operator: c.operator, agent: { name: c.agentName, dept: c.agentDept }, checks: c.checks.map(function (k) { return { id: k.id, name: k.name, type: k.type }; }) };
+    var checks = {};
+    c.checks.forEach(function (k) { checks[k.id] = k.status; });
+    var call = ccNewCall(sc);
+    call.id = rec.id; call.startedAt = rec.createdAt; call.live = false; call.viewing = true;
+    call.checks = checks; call.warning = c.warning; call.state = c.state; call.result = c.result;
+    call.reason = c.reason; call.endBasis = c.endBasis; call.endBasisNone = c.endBasisNone;
+    call.lastStep = c.lastStep; call.handoff = c.handoff; call.api = c.api; call.maskedAny = c.masked;
+    cc.call = call;
+    cc.active = false;
+    for (var i = 0; i < CC_SCENARIOS.length; i++) if (CC_SCENARIOS[i].id === c.scenarioId) els.ccScenario.value = c.scenarioId;
+    ccRenderScenarioInfo();
+    els.ccLog.innerHTML = '';
+    rec.entries.forEach(function (e) {
+      if (e.role === 'notice') ccAddNotice(e.text, e.kind, true);
+      else ccAddBubble(e.role, e.name, e.text, { silent: e.silent, warn: e.warn, replay: true });
+    });
+    els.ccLog.scrollTop = 0;
+    els.ccStatus.textContent = '履歴から表示中です（通話の操作はできません）。';
+    ccClearError();
+    ccUpdateUi();
+  }
+
+  // 終話後の通話画面（または履歴の表示）を初期状態に戻す
+  function ccResetView() {
+    if (cc.active) return;
+    cc.call = null;
+    els.ccLog.innerHTML = CC_EMPTY_HTML;
+    els.ccStatus.textContent = '';
+    ccClearError();
+    ccRenderScenarioInfo();
+    ccUpdateUi();
+  }
+
   // ---- 通話の操作 ----
   function ccStart() {
     if (cc.active || isBusy()) return;
     ccClearError();
     var cfg = getRunConfig();
     if (cfg.error) { ccShowError(cfg.error); return; } // APIキー未設定でデモモードも明示的にOFF: リクエストは送らない
+    if (viewed && viewed.type === 'callcenter') { setViewed(null); showEmptyLog(); } // 履歴の通話の表示を閉じる
     var sc = ccScenarioById(els.ccScenario.value);
     var call = ccNewCall(sc);
     call.api = !cfg.demo;
@@ -7098,6 +7336,7 @@
     cc.active = false;
     els.ccStatus.textContent = '終話しました。';
     ccUpdateUi();
+    ccSave(call); // 終話した通話を履歴に保存する（結果が「通話終了」で保存済みなら同じ項目を更新する）
   }
 
   // 終了の根拠を、決められた順序で最初に当たったものとして決める
@@ -7467,9 +7706,8 @@
     return m;
   }
   function ccAddMaskNotice() {
-    ccAddNotice(CC_MASK_NOTICE);
-    var n = els.ccLog.lastChild;
-    if (n && n.setAttribute) n.setAttribute('data-kind', 'mask');
+    ccAddNotice(CC_MASK_NOTICE, 'mask');
+    if (cc.call) cc.call.maskedAny = true;
   }
 
   // 担当者の応答: 合図は取り除くだけで、状態は変えない。結果が転送でなければ捨てる
@@ -7550,6 +7788,7 @@
     }
     call.lastStep = call.state === 'reception' ? 'reception' : 'verifying';
     ccUpdateUi();
+    if (committed && call.result === 'end') ccSave(call); // 結果が「通話終了」になった通話を履歴に保存する
     if (committed && call.result === 'transfer') {
       ccApiRequest(call, 'agent'); // 転送先の担当者が挨拶する
     }
@@ -7604,6 +7843,7 @@
         ccAddNotice('転送の条件（全項目の確認）を満たしていないため、転送しませんでした（未確認: ' + miss + '）');
       }
       ccUpdateUi();
+      if (committed && call.result === 'end') ccSave(call); // 結果が「通話終了」になった通話を履歴に保存する
       if (committed && call.result === 'transfer') ccStartAgent(call);
     }, ccDelay(call));
     ccUpdateUi();
@@ -7652,6 +7892,7 @@
       cc.call = null;
       els.ccLog.innerHTML = CC_EMPTY_HTML;
       els.ccStatus.textContent = '';
+      if (viewed && viewed.type === 'callcenter') { setViewed(null); showEmptyLog(); }
     }
     ccUpdateUi();
   });
