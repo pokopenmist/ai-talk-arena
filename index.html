@@ -397,7 +397,7 @@
   }
 
   /* コールセンター（Sprint 13） */
-  .log-panel[hidden], #cc-controls[hidden], #cc-screen[hidden], #participants-block[hidden], .cc-result[hidden], .cc-handoff[hidden], .cc-note[hidden] { display: none; }
+  .cc-editor[hidden], .cc-ed-error[hidden], .cc-scn-msg[hidden], .log-panel[hidden], #cc-controls[hidden], #cc-screen[hidden], #participants-block[hidden], .cc-result[hidden], .cc-handoff[hidden], .cc-note[hidden] { display: none; }
   .cc-badge { display: inline-block; padding: 1px 10px; border-radius: 999px; background: #fff3bf; color: #8a5a00; border: 1px solid #ffd43b; font-size: 0.8rem; font-weight: bold; }
   .cc-fiction { margin-top: 8px; padding: 6px 10px; border: 1px solid #ffec99; border-radius: 6px; background: #fff9db; font-size: 0.85rem; font-weight: bold; }
   .cc-info { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; font-size: 0.9rem; overflow-wrap: anywhere; }
@@ -445,6 +445,20 @@
   .cc-handoff { margin-top: 10px; padding: 8px 12px; border: 2px solid #74c0fc; border-radius: 8px; background: #f1f8ff; overflow-wrap: anywhere; }
   .cc-handoff h3 { margin: 0 0 6px; font-size: 0.95rem; color: #1864ab; }
   .cc-handoff ul { margin: 2px 0; padding-left: 18px; }
+  .cc-scn-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .cc-scn-tools button { padding: 4px 10px; font-size: 0.82rem; }
+  .cc-editor { margin-top: 10px; padding: 10px; border: 2px solid #74c0fc; border-radius: 8px; background: #f8fbff; min-width: 0; overflow-wrap: anywhere; }
+  .cc-editor h3 { margin: 0 0 6px; font-size: 0.98rem; color: #1864ab; }
+  .cc-editor textarea { min-height: 54px; }
+  .cc-ed-row { margin-top: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: #fff; min-width: 0; }
+  .cc-ed-row .cc-ed-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-weight: bold; font-size: 0.85rem; }
+  .cc-ed-row .cc-ed-head button { padding: 2px 8px; font-size: 0.78rem; }
+  .cc-ed-row label { margin: 6px 0 2px; font-size: 0.8rem; }
+  .cc-ed-error { margin-top: 8px; padding: 6px 10px; border: 1px solid #ffa8a8; border-radius: 6px; background: #fff5f5; color: var(--danger); font-size: 0.85rem; }
+  .cc-ed-error ul { margin: 0; padding-left: 18px; }
+  .cc-scn-msg { margin-top: 6px; font-size: 0.85rem; overflow-wrap: anywhere; }
+  .cc-scn-msg.err { color: var(--danger); }
+  .cc-scn-msg.ok { color: #2b8a3e; }
   .cc-input-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   .cc-input-row input { flex: 1 1 160px; min-width: 0; }
   .cc-input-row button { padding: 6px 14px; }
@@ -669,6 +683,54 @@
 
       <label for="cc-scenario">シナリオ</label>
       <select id="cc-scenario"></select>
+      <div class="cc-scn-tools" id="cc-scn-tools" role="group" aria-label="シナリオの作成・編集">
+        <button type="button" id="cc-scn-new" class="secondary">新規作成</button>
+        <button type="button" id="cc-scn-dup" class="secondary">複製して編集</button>
+        <button type="button" id="cc-scn-edit" class="secondary">編集</button>
+        <button type="button" id="cc-scn-del" class="danger">削除</button>
+        <button type="button" id="cc-scn-export" class="secondary">書き出し（JSON）</button>
+        <button type="button" id="cc-scn-import" class="secondary">読み込み（JSON）</button>
+        <input type="file" id="cc-scn-import-file" accept=".json,application/json" hidden>
+      </div>
+      <div class="cc-scn-msg" id="cc-scn-msg" role="status" hidden></div>
+
+      <div class="cc-editor" id="cc-editor" hidden>
+        <h3 id="cc-ed-title">シナリオの編集</h3>
+        <div class="cc-note">実在の企業名や個人情報を入力しないでください（会社名・人物名・番号はすべて架空のものにしてください）。内容はこのブラウザ内にだけ保存されます。</div>
+        <label for="cc-ed-name">シナリオ名</label>
+        <input type="text" id="cc-ed-name" autocomplete="off">
+        <label for="cc-ed-situation">状況説明</label>
+        <textarea id="cc-ed-situation"></textarea>
+        <label for="cc-ed-company">会社名</label>
+        <input type="text" id="cc-ed-company" autocomplete="off">
+        <label for="cc-ed-operator">オペレーター名</label>
+        <input type="text" id="cc-ed-operator" autocomplete="off">
+        <label for="cc-ed-operator-persona">オペレーターの人物像</label>
+        <textarea id="cc-ed-operator-persona"></textarea>
+        <label for="cc-ed-agent-name">転送先担当者の名前</label>
+        <input type="text" id="cc-ed-agent-name" autocomplete="off">
+        <label for="cc-ed-agent-dept">転送先担当者の部署</label>
+        <input type="text" id="cc-ed-agent-dept" autocomplete="off">
+        <label for="cc-ed-agent-persona">転送先担当者の人物像</label>
+        <textarea id="cc-ed-agent-persona"></textarea>
+        <label for="cc-ed-customer-name">客の名前</label>
+        <input type="text" id="cc-ed-customer-name" autocomplete="off">
+        <label for="cc-ed-customer-persona">客の人物像</label>
+        <textarea id="cc-ed-customer-persona"></textarea>
+        <label for="cc-ed-data">照合用データ（自由記述の記録欄。オペレーターのAIに渡され、「あなたが客」の画面には表示されません）</label>
+        <textarea id="cc-ed-data" placeholder="例: 会員番号 M-777 / 氏名 例 太郎 / 契約プラン ..."></textarea>
+        <h3 style="margin-top:12px;">確認項目（最大10件）</h3>
+        <div class="hint">照合項目は記録値と照らし合わせ、聴取項目は内容を聞き取るだけです。照合項目を1つ以上追加してください。</div>
+        <div id="cc-ed-checks"></div>
+        <div class="buttons">
+          <button type="button" id="cc-ed-add" class="secondary">確認項目を追加</button>
+        </div>
+        <div class="cc-ed-error" id="cc-ed-error" role="alert" hidden></div>
+        <div class="buttons">
+          <button type="button" id="cc-ed-save">保存</button>
+          <button type="button" id="cc-ed-cancel" class="secondary">キャンセル</button>
+        </div>
+      </div>
 
       <label for="cc-form">通話形態</label>
       <select id="cc-form"></select>
@@ -1137,6 +1199,11 @@
     ccPips: document.getElementById('cc-pips'), ccLog: document.getElementById('cc-log'), ccResult: document.getElementById('cc-result'),
     ccHandoff: document.getElementById('cc-handoff'), ccInput: document.getElementById('cc-input'), ccSend: document.getElementById('cc-send'),
     ccSilent: document.getElementById('cc-silent'),
+    ccScnNew: document.getElementById('cc-scn-new'), ccScnDup: document.getElementById('cc-scn-dup'), ccScnEdit: document.getElementById('cc-scn-edit'),
+    ccScnDel: document.getElementById('cc-scn-del'), ccScnExport: document.getElementById('cc-scn-export'), ccScnImport: document.getElementById('cc-scn-import'),
+    ccScnImportFile: document.getElementById('cc-scn-import-file'), ccScnMsg: document.getElementById('cc-scn-msg'), ccEditor: document.getElementById('cc-editor'),
+    ccEdTitle: document.getElementById('cc-ed-title'), ccEdChecks: document.getElementById('cc-ed-checks'), ccEdAdd: document.getElementById('cc-ed-add'),
+    ccEdError: document.getElementById('cc-ed-error'), ccEdSave: document.getElementById('cc-ed-save'), ccEdCancel: document.getElementById('cc-ed-cancel'),
     ccObserveOpts: document.getElementById('cc-observe-opts'), ccBehavior: document.getElementById('cc-behavior'), ccObsMax: document.getElementById('cc-obs-max'),
     ccCallButtons: document.getElementById('cc-call-buttons'), ccObserveButtons: document.getElementById('cc-observe-buttons'),
     ccObsStart: document.getElementById('cc-obs-start'), ccObsStop: document.getElementById('cc-obs-stop'), ccInputBlock: document.getElementById('cc-input-block'),
@@ -6929,6 +6996,7 @@
     var x = CC_EXTRA[sc.id];
     sc.opening = x.opening; sc.persona = x.persona; sc.mismatch = x.mismatch;
     sc.customerName = sc.data.customer.name;
+    sc.company = CC_COMPANY; sc.operatorPersona = '';
     sc.checks.forEach(function (c) {
       c.say = x.say[c.id] || (c.id === 'name' ? sc.customerName : c.value);
       c.show = c.id === 'name' ? sc.customerName : c.value; // 画面・指示に出す記録値（氏名は空白あり）
@@ -6944,6 +7012,8 @@
   function ccBehaviorLabel(id) { for (var i = 0; i < CC_BEHAVIORS.length; i++) if (CC_BEHAVIORS[i].id === id) return CC_BEHAVIORS[i].label; return CC_BEHAVIORS[0].label; }
   // 照合用データ（顧客記録・注文記録）を1行ずつの文字列にする
   function ccDataLines(sc) {
+    if (sc.dataLines) return sc.dataLines;
+    if (sc.custom) return String(sc.dataText || '').split(/\r?\n/).map(function (t) { return t.trim(); }).filter(Boolean);
     var d = sc.data || {}, c = d.customer, o = d.order, lines = [];
     if (c) lines.push('顧客記録: 顧客番号 ' + c.id + ' / 氏名 ' + c.name + ' / 生年月日 ' + c.birth + ' / 電話番号下4桁 ' + c.phone4 + (c.plan ? ' / 契約プラン ' + c.plan : ''));
     if (o) lines.push('注文記録: 注文番号 ' + o.id + ' / 顧客 ' + (c ? c.id : '') + ' / 注文日 ' + o.date + ' / 商品名 ' + o.product + ' ' + o.qty + '点 / ' + o.delivery);
@@ -6960,9 +7030,14 @@
   var CC_EMPTY_HTML = '<div class="empty-log" id="cc-empty">シナリオを選んで「通話を開始」を押すと、ここに通話の内容が表示されます。</div>';
 
   function ccCheckById(sc, id) { for (var i = 0; i < sc.checks.length; i++) if (sc.checks[i].id === id) return sc.checks[i]; return null; }
+  function ccAllScenarios() { return CC_SCENARIOS.concat(ccCustomScenarios); }
+  function ccFindScenario(id) {
+    var all = ccAllScenarios();
+    for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
+    return null;
+  }
   function ccScenarioById(id) {
-    for (var i = 0; i < CC_SCENARIOS.length; i++) if (CC_SCENARIOS[i].id === id) return CC_SCENARIOS[i];
-    return CC_SCENARIOS[0];
+    return ccFindScenario(id) || CC_SCENARIOS[0];
   }
 
   // 文字の正規化: 空白を除き、全角英数字（記号）を半角に、英字を大文字にし、ハイフン類とスラッシュを除く
@@ -7102,7 +7177,8 @@
   }
 
   function ccRenderScenarioInfo() {
-    var sc = ccScenarioById(els.ccScenario.value);
+    // 履歴から通話を表示しているときは、保存された内容（後でシナリオを編集・削除しても変わらない）から表示する
+    var sc = cc.call && cc.call.viewing ? cc.call.scenario : ccScenarioById(els.ccScenario.value);
     els.ccInfo.innerHTML = '';
     var dl = document.createElement('dl');
     function row(k, v) {
@@ -7112,11 +7188,11 @@
       dl.appendChild(dt); dl.appendChild(dd);
     }
     row('状況説明', sc.situation);
-    row('会社名', CC_COMPANY);
+    row('会社名', sc.company || CC_COMPANY);
     row('オペレーター', sc.operator);
     row('転送先担当者', sc.agent.dept + ' ' + sc.agent.name + (sc.agent.retention ? '（引き止めの提案を行う）' : ''));
     var observe = els.ccForm.value === 'observe'; // 観察では照合用データと記録値を表示する（「あなたが客」では表示しない）
-    if (observe) row('客（AI）', sc.customerName + ' ― ' + sc.persona);
+    if (observe) row('客（AI）', sc.customerName + (sc.persona ? ' ― ' + sc.persona : ''));
     var ul = document.createElement('ul');
     ul.id = 'cc-info-checks';
     sc.checks.forEach(function (c) {
@@ -7131,9 +7207,9 @@
       dul.id = 'cc-info-data';
       ccDataLines(sc).forEach(function (t) { var li = document.createElement('li'); li.textContent = t; dul.appendChild(li); });
       row('照合用データ', dul);
-      if (els.ccBehavior.value === 'mismatch') {
+      if (els.ccBehavior.value === 'mismatch' && sc.mismatch && ccCheckById(sc, sc.mismatch.id)) {
         var mi = ccCheckById(sc, sc.mismatch.id);
-        row('食い違い用の値', mi.name + ': ' + sc.mismatch.value + '（AI客が、この項目に2回とも答える誤った値）');
+        row('食い違い用の値', mi.name + ': ' + sc.mismatch.value + (sc.mismatch.auto ? '（自動生成）' : '') + '（AI客が、この項目に2回とも答える誤った値）');
       }
     }
     els.ccInfo.appendChild(dl);
@@ -7244,14 +7320,16 @@
     var customerTurn = !obs && !!call && active && call.live && !call.waiting && !call.failed && call.result === null && (call.state === 'reception' || call.state === 'verifying');
     var agentTurn = !obs && !!call && active && call.live && !call.waiting && !call.failed && call.state === 'agent';
     els.ccRetry.hidden = !(call && active && call.live && call.failed && !call.waiting);
-    els.ccStart.disabled = active;
+    var editing = ccEd.open; // 編集画面を開いている間は、通話の開始・シナリオ/通話形態の変更はできない
+    els.ccStart.disabled = active || editing;
     els.ccHangup.disabled = !active;
-    els.ccScenario.disabled = active;
-    els.ccForm.disabled = active;
-    els.ccObsStart.disabled = active;
+    els.ccScenario.disabled = active || editing;
+    els.ccForm.disabled = active || editing;
+    els.ccObsStart.disabled = active || editing;
     els.ccObsStop.disabled = !active;
     els.ccBehavior.disabled = active;
     els.ccObsMax.disabled = active;
+    ccUpdateScnButtons();
     els.ccInput.disabled = !(customerTurn || agentTurn);
     els.ccSend.disabled = !(customerTurn || agentTurn);
     els.ccSilent.disabled = !customerTurn;
@@ -7268,6 +7346,465 @@
     updateControls();
     setSettingsEditable(!isBusy());
     updateHistoryControls();
+  }
+
+  // ================= シナリオの自作・編集（Sprint 17） =================
+  //  自作シナリオはこのブラウザの localStorage に保存する。プリセットは編集・削除できない（複製して編集できる）。
+  //  会社名・人物名・番号は架空のものを入力する（実在の企業名・個人情報は入力しない）。
+  var CC_SCN_KEY = 'aiTalkArena.callcenterScenarios.v1';
+  var CC_SCN_MAX_CHECKS = 10;
+  var CC_CUSTOM_OPENING = 'お聞きしたいことがあります';
+  var ccScnMemory = null;
+  var ccCustomDefs = [];        // 保存された自作シナリオの定義
+  var ccCustomScenarios = [];   // 通話で使う形に変換した自作シナリオ
+  var ccEd = { open: false, id: null, checks: [], nextId: 1 };
+
+  // ---- 食い違い用の値の保証と自動生成 ----
+  // 正規化すると記録値と同じでなく、どちらかがもう一方を含まず、記録値と境界付き一致しないこと
+  function ccMismatchOk(record, cand) {
+    var r = ccNormalize(record), c = ccNormalize(cand);
+    if (!r || !c) return false;
+    if (r === c || r.indexOf(c) >= 0 || c.indexOf(r) >= 0) return false;
+    return !ccBoundaryMatch(cand, record);
+  }
+  // 空欄の食い違い用の値を自動生成する（自作シナリオの照合項目のみ）
+  //  1. 記録値の最後の半角数字 d を (d+1) mod 10 に置き換える（M-777 → M-778）
+  //  2. 条件を満たさない、または数字が無いときは ZZ-0000
+  //  3. それも満たさないときは ZZ-9999
+  //  4. それも満たさないとき（記録値が ZZ… など）は、ZZ-0001, ZZ-0002, … から最初に条件を満たすもの
+  function ccAutoMismatch(record) {
+    var r = String(record), idx = -1, i;
+    for (i = r.length - 1; i >= 0; i--) if (/[0-9]/.test(r.charAt(i))) { idx = i; break; }
+    if (idx >= 0) {
+      var cand = r.slice(0, idx) + ((parseInt(r.charAt(idx), 10) + 1) % 10) + r.slice(idx + 1);
+      if (ccMismatchOk(r, cand)) return cand;
+    }
+    if (ccMismatchOk(r, 'ZZ-0000')) return 'ZZ-0000';
+    if (ccMismatchOk(r, 'ZZ-9999')) return 'ZZ-9999';
+    for (i = 1; i < 10000; i++) {
+      var c2 = 'ZZ-' + ('000' + i).slice(-4);
+      if (ccMismatchOk(r, c2)) return c2;
+    }
+    // 記録値が ZZ を含むときなど: 記録値に現れない英字を使った値にする
+    var nr = ccNormalize(r), letters = 'QXWVKJYPHGFD'.split('').filter(function (ch) { return nr.indexOf(ch) < 0; });
+    if (letters.length >= 2) {
+      var c3 = letters[0] + letters[1] + '-0000';
+      if (ccMismatchOk(r, c3)) return c3;
+    }
+    return 'ZZ-0000';
+  }
+
+  // ---- 定義の検証 ----
+  // def: { name, checks: [{ name, type, value, mismatch, answer }] ... }。エラー文の配列を返す（空なら有効）
+  function ccValidateDef(def) {
+    var errs = [], checks = Array.isArray(def.checks) ? def.checks : [];
+    if (!String(def.name || '').trim()) errs.push('シナリオ名を入力してください');
+    if (checks.length === 0) errs.push('確認項目を1つ以上追加してください');
+    if (checks.length > CC_SCN_MAX_CHECKS) errs.push('確認項目は最大' + CC_SCN_MAX_CHECKS + '件までです');
+    var seen = {}, dupShown = {}, verifyCount = 0;
+    checks.forEach(function (c, i) {
+      var label = '確認項目' + (i + 1);
+      var nm = String(c.name || '').trim();
+      if (!nm) { errs.push(label + ': 項目名を入力してください'); }
+      else {
+        if (seen[nm] && !dupShown[nm]) { errs.push('項目名が重複しています（' + nm + '）'); dupShown[nm] = true; }
+        seen[nm] = true;
+      }
+      var shown = label + (nm ? '（' + nm + '）' : '');
+      if (c.type === 'verify') {
+        verifyCount++;
+        var val = String(c.value || '').trim();
+        if (!val) errs.push(shown + ': 記録値を入力してください');
+        else if (String(c.mismatch || '').trim() && !ccMismatchOk(val, String(c.mismatch).trim())) {
+          errs.push(shown + ': 食い違い用の値が記録値と区別できません（記録値と同じ・一方がもう一方を含む値は使えません）');
+        }
+      } else if (c.type !== 'listen') {
+        errs.push(shown + ': 種別（照合/聴取）を選んでください');
+      }
+    });
+    if (verifyCount === 0) errs.push('照合項目を1つ以上追加してください（聴取項目だけのシナリオは保存できません）');
+    return errs;
+  }
+
+  // 定義（保存形式）から、通話・観察で使うシナリオを作る
+  function ccBuildCustom(def) {
+    var sc = {
+      id: def.id, custom: true, name: def.name, situation: def.situation, company: def.company, operator: def.operator, operatorPersona: def.operatorPersona,
+      agent: { name: def.agentName, dept: def.agentDept, persona: def.agentPersona },
+      customerName: def.customerName, persona: def.customerPersona, dataText: def.dataText, opening: CC_CUSTOM_OPENING, checks: []
+    };
+    var target = null, firstVerify = null;
+    def.checks.forEach(function (c) {
+      var chk = { id: c.id, name: c.name, type: c.type };
+      if (c.type === 'verify') {
+        chk.value = c.value; chk.show = c.value; chk.say = c.value;
+        chk.userMismatch = String(c.mismatch || '').trim();
+        if (!firstVerify) firstVerify = chk;
+        if (!target && chk.userMismatch) target = chk;
+      } else {
+        chk.say = String(c.answer || '').trim() || c.name + 'についてお伝えします'; // 客の回答値（空なら既定の文）
+      }
+      sc.checks.push(chk);
+    });
+    target = target || firstVerify;
+    if (target) sc.mismatch = { id: target.id, value: target.userMismatch || ccAutoMismatch(target.value), auto: !target.userMismatch };
+    return sc;
+  }
+
+  // ---- 保存・読み込み ----
+  function ccNormalizeDef(o) {
+    function str(v, d) { return typeof v === 'string' ? v : (d || ''); }
+    var ids = {}, n = 0;
+    var checks = (Array.isArray(o.checks) ? o.checks : []).filter(function (c) { return c && typeof c === 'object'; }).map(function (c) {
+      n++;
+      var id = typeof c.id === 'string' && c.id && !ids[c.id] ? c.id : 'k' + n;
+      while (ids[id]) id = id + '_';
+      ids[id] = true;
+      return { id: id, name: str(c.name).trim(), type: c.type === 'listen' ? 'listen' : 'verify', value: str(c.value).trim(), mismatch: str(c.mismatch).trim(), answer: str(c.answer).trim() };
+    });
+    return {
+      id: str(o.id) || 'u' + newId(), name: str(o.name).trim(), situation: str(o.situation).trim() || '（状況の説明はありません）',
+      company: str(o.company).trim() || CC_COMPANY, operator: str(o.operator).trim() || '青木', operatorPersona: str(o.operatorPersona).trim(),
+      agentName: str(o.agentName).trim() || '担当者', agentDept: str(o.agentDept).trim() || '担当窓口', agentPersona: str(o.agentPersona).trim(),
+      customerName: str(o.customerName).trim() || 'お客様', customerPersona: str(o.customerPersona).trim(),
+      dataText: str(o.dataText).trim(), checks: checks, createdAt: typeof o.createdAt === 'number' ? o.createdAt : Date.now()
+    };
+  }
+  function ccLoadCustom() {
+    var raw = null;
+    try { raw = window.localStorage.getItem(CC_SCN_KEY); } catch (e) { raw = ccScnMemory; }
+    ccCustomDefs = [];
+    if (raw) {
+      try {
+        var arr = JSON.parse(raw);
+        if (Array.isArray(arr)) arr.forEach(function (o) {
+          if (!o || typeof o !== 'object') return;
+          var d = ccNormalizeDef(o);
+          if (ccValidateDef(d).length === 0) ccCustomDefs.push(d);
+        });
+      } catch (e) { /* 壊れたデータは無視 */ }
+    }
+    ccRebuildCustom();
+  }
+  function ccRebuildCustom() { ccCustomScenarios = ccCustomDefs.map(ccBuildCustom); }
+  function ccPersistCustom() {
+    var raw = JSON.stringify(ccCustomDefs);
+    try { window.localStorage.setItem(CC_SCN_KEY, raw); } catch (e) { ccScnMemory = raw; }
+  }
+  function ccDefById(id) { for (var i = 0; i < ccCustomDefs.length; i++) if (ccCustomDefs[i].id === id) return ccCustomDefs[i]; return null; }
+
+  // シナリオ選択欄を作り直す（自作は「（自作）」付き）。selectId があればそれを選ぶ
+  function ccFillScenarioOptions(selectId) {
+    var prev = selectId || els.ccScenario.value;
+    els.ccScenario.innerHTML = '';
+    ccAllScenarios().forEach(function (sc) {
+      var o = document.createElement('option');
+      o.value = sc.id;
+      o.textContent = sc.name + (sc.custom ? '（自作）' : '');
+      if (sc.custom) o.setAttribute('data-custom', '1');
+      els.ccScenario.appendChild(o);
+    });
+    els.ccScenario.value = ccFindScenario(prev) ? prev : CC_SCENARIOS[0].id;
+  }
+
+  function ccScnMessage(text, kind) {
+    els.ccScnMsg.hidden = !text;
+    els.ccScnMsg.textContent = text || '';
+    els.ccScnMsg.className = 'cc-scn-msg' + (kind ? ' ' + kind : '');
+  }
+
+  // シナリオ操作ボタンの有効/無効（プリセットは「編集」「削除」「書き出し」が無効）
+  function ccUpdateScnButtons() {
+    var locked = cc.active || ccEd.open;
+    var sc = ccFindScenario(els.ccScenario.value);
+    var custom = !!(sc && sc.custom);
+    els.ccScnNew.disabled = locked;
+    els.ccScnDup.disabled = locked || !sc;
+    els.ccScnEdit.disabled = locked || !custom;
+    els.ccScnDel.disabled = locked || !custom;
+    els.ccScnExport.disabled = locked || !custom;
+    els.ccScnImport.disabled = locked;
+  }
+
+  // ---- 編集画面 ----
+  function ccEdSync() {
+    // 画面の入力を ccEd.checks に取り込む
+    var rows = els.ccEdChecks.querySelectorAll('.cc-ed-row');
+    for (var i = 0; i < rows.length && i < ccEd.checks.length; i++) {
+      var r = rows[i], c = ccEd.checks[i];
+      c.name = r.querySelector('.ed-c-name').value;
+      c.type = r.querySelector('.ed-c-type').value;
+      c.value = r.querySelector('.ed-c-value').value;
+      c.mismatch = r.querySelector('.ed-c-mismatch').value;
+      c.answer = r.querySelector('.ed-c-answer').value;
+    }
+  }
+  function ccEdField(labelText, input, cls) {
+    var wrap = document.createElement('div');
+    if (cls) wrap.className = cls;
+    var lab = document.createElement('label');
+    lab.textContent = labelText;
+    lab.appendChild(input);
+    wrap.appendChild(lab);
+    return wrap;
+  }
+  function ccEdRenderChecks() {
+    els.ccEdChecks.innerHTML = '';
+    ccEd.checks.forEach(function (c, i) {
+      var row = document.createElement('div');
+      row.className = 'cc-ed-row';
+      row.setAttribute('data-index', String(i));
+      var head = document.createElement('div');
+      head.className = 'cc-ed-head';
+      var title = document.createElement('span'); title.textContent = '確認項目' + (i + 1);
+      head.appendChild(title);
+      function btn(text, cls, fn, disabled) {
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'secondary ' + cls; b.textContent = text; b.disabled = !!disabled;
+        b.addEventListener('click', fn); head.appendChild(b);
+      }
+      btn('上へ', 'ed-c-up', function () { ccEdMove(i, -1); }, i === 0);
+      btn('下へ', 'ed-c-down', function () { ccEdMove(i, 1); }, i === ccEd.checks.length - 1);
+      btn('削除', 'ed-c-del', function () { ccEdRemove(i); });
+      row.appendChild(head);
+
+      var name = document.createElement('input'); name.type = 'text'; name.className = 'ed-c-name'; name.value = c.name; name.autocomplete = 'off';
+      row.appendChild(ccEdField('項目名', name));
+      var type = document.createElement('select'); type.className = 'ed-c-type';
+      [['verify', '照合'], ['listen', '聴取']].forEach(function (t) { var o = document.createElement('option'); o.value = t[0]; o.textContent = t[1]; type.appendChild(o); });
+      type.value = c.type;
+      row.appendChild(ccEdField('種別', type));
+      var val = document.createElement('input'); val.type = 'text'; val.className = 'ed-c-value'; val.value = c.value; val.autocomplete = 'off';
+      var vWrap = ccEdField('記録値（照合項目）', val, 'ed-verify');
+      row.appendChild(vWrap);
+      var mm = document.createElement('input'); mm.type = 'text'; mm.className = 'ed-c-mismatch'; mm.value = c.mismatch; mm.autocomplete = 'off';
+      mm.placeholder = '空欄なら自動生成';
+      var mWrap = ccEdField('食い違い用の値（照合項目。AI客が「記録と食い違う」で答える誤った値）', mm, 'ed-verify');
+      row.appendChild(mWrap);
+      var ans = document.createElement('input'); ans.type = 'text'; ans.className = 'ed-c-answer'; ans.value = c.answer; ans.autocomplete = 'off';
+      ans.placeholder = '空欄なら「<項目名>についてお伝えします」';
+      var aWrap = ccEdField('客の回答値（聴取項目。誠実なAI客が答える内容）', ans, 'ed-listen');
+      row.appendChild(aWrap);
+      function toggle() { var v = type.value === 'verify'; vWrap.hidden = !v; mWrap.hidden = !v; aWrap.hidden = v; }
+      type.addEventListener('change', toggle);
+      toggle();
+      els.ccEdChecks.appendChild(row);
+    });
+    els.ccEdAdd.disabled = ccEd.checks.length >= CC_SCN_MAX_CHECKS;
+    els.ccEdAdd.textContent = ccEd.checks.length >= CC_SCN_MAX_CHECKS ? '確認項目を追加（最大' + CC_SCN_MAX_CHECKS + '件）' : '確認項目を追加';
+  }
+  function ccEdMove(i, d) {
+    ccEdSync();
+    var j = i + d;
+    if (j < 0 || j >= ccEd.checks.length) return;
+    var t = ccEd.checks[i]; ccEd.checks[i] = ccEd.checks[j]; ccEd.checks[j] = t;
+    ccEdRenderChecks();
+  }
+  function ccEdRemove(i) { ccEdSync(); ccEd.checks.splice(i, 1); ccEdRenderChecks(); }
+  function ccEdAddCheck() {
+    ccEdSync();
+    if (ccEd.checks.length >= CC_SCN_MAX_CHECKS) return;
+    ccEd.checks.push({ id: 'k' + (ccEd.nextId++), name: '', type: 'verify', value: '', mismatch: '', answer: '' });
+    ccEdRenderChecks();
+  }
+  function ccEdSetFields(d) {
+    document.getElementById('cc-ed-name').value = d.name || '';
+    document.getElementById('cc-ed-situation').value = d.situation || '';
+    document.getElementById('cc-ed-company').value = d.company || '';
+    document.getElementById('cc-ed-operator').value = d.operator || '';
+    document.getElementById('cc-ed-operator-persona').value = d.operatorPersona || '';
+    document.getElementById('cc-ed-agent-name').value = d.agentName || '';
+    document.getElementById('cc-ed-agent-dept').value = d.agentDept || '';
+    document.getElementById('cc-ed-agent-persona').value = d.agentPersona || '';
+    document.getElementById('cc-ed-customer-name').value = d.customerName || '';
+    document.getElementById('cc-ed-customer-persona').value = d.customerPersona || '';
+    document.getElementById('cc-ed-data').value = d.dataText || '';
+  }
+  function ccEdOpen(title, id, d) {
+    if (cc.active) return;
+    ccEd.open = true;
+    ccEd.id = id;
+    els.ccEdTitle.textContent = title;
+    ccEd.checks = (d.checks || []).map(function (c) { return { id: c.id, name: c.name, type: c.type, value: c.value || '', mismatch: c.mismatch || '', answer: c.answer || '' }; });
+    ccEd.nextId = ccEd.checks.length + 1;
+    ccEd.checks.forEach(function (c) { var m = /^k(\d+)$/.exec(c.id); if (m && parseInt(m[1], 10) >= ccEd.nextId) ccEd.nextId = parseInt(m[1], 10) + 1; });
+    ccEdSetFields(d);
+    ccEdRenderChecks();
+    els.ccEdError.hidden = true;
+    els.ccEdError.innerHTML = '';
+    els.ccEditor.hidden = false;
+    ccScnMessage('');
+    ccUpdateUi();
+    try { document.getElementById('cc-ed-name').focus(); } catch (e) { /* 無視 */ }
+  }
+  function ccEdClose() {
+    ccEd.open = false;
+    els.ccEditor.hidden = true;
+    ccUpdateUi();
+  }
+  function ccEdRead() {
+    ccEdSync();
+    function v(id) { return document.getElementById(id).value; }
+    return {
+      id: ccEd.id, name: v('cc-ed-name'), situation: v('cc-ed-situation'), company: v('cc-ed-company'), operator: v('cc-ed-operator'),
+      operatorPersona: v('cc-ed-operator-persona'), agentName: v('cc-ed-agent-name'), agentDept: v('cc-ed-agent-dept'), agentPersona: v('cc-ed-agent-persona'),
+      customerName: v('cc-ed-customer-name'), customerPersona: v('cc-ed-customer-persona'), dataText: v('cc-ed-data'),
+      checks: ccEd.checks.map(function (c) { return { id: c.id, name: c.name, type: c.type, value: c.value, mismatch: c.mismatch, answer: c.answer }; })
+    };
+  }
+  function ccEdShowErrors(errs) {
+    els.ccEdError.innerHTML = '';
+    var ul = document.createElement('ul');
+    errs.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+    var head = document.createElement('div'); head.textContent = '保存できません。次の点を直してください。';
+    els.ccEdError.appendChild(head);
+    els.ccEdError.appendChild(ul);
+    els.ccEdError.hidden = false;
+  }
+  function ccEdSave() {
+    var raw = ccEdRead();
+    var errs = ccValidateDef(raw);
+    if (errs.length) { ccEdShowErrors(errs); return; }
+    var def = ccNormalizeDef(raw);
+    if (ccEd.id && ccDefById(ccEd.id)) {
+      var old = ccDefById(ccEd.id);
+      def.id = old.id; def.createdAt = old.createdAt;
+      ccCustomDefs[ccCustomDefs.indexOf(old)] = def;
+    } else {
+      def.id = 'u' + newId();
+      ccCustomDefs.push(def);
+    }
+    ccPersistCustom();
+    ccRebuildCustom();
+    ccDropShownCall();
+    ccFillScenarioOptions(def.id);
+    ccEd.open = false;
+    els.ccEditor.hidden = true;
+    ccScnMessage('シナリオ「' + def.name + '」を保存しました', 'ok');
+    ccRenderScenarioInfo();
+    ccUpdateUi();
+  }
+
+  function ccScnNew() { ccEdOpen('シナリオの新規作成', null, { checks: [] }); }
+  function ccScnDup() {
+    var sc = ccFindScenario(els.ccScenario.value);
+    if (!sc) return;
+    var d;
+    if (sc.custom) {
+      d = JSON.parse(JSON.stringify(ccDefById(sc.id)));
+    } else {
+      // プリセットを、編集できる形（保存形式）に写す。照合用データは、プリセットの記録を1行ずつの自由記述にする
+      d = {
+        situation: sc.situation, company: sc.company, operator: sc.operator, operatorPersona: sc.operatorPersona || '',
+        agentName: sc.agent.name, agentDept: sc.agent.dept, agentPersona: sc.agent.persona || '',
+        customerName: sc.customerName, customerPersona: sc.persona || '', dataText: ccDataLines(sc).join('\n'),
+        checks: sc.checks.map(function (c, i) {
+          return { id: 'k' + (i + 1), name: c.name, type: c.type, value: c.type === 'verify' ? c.show : '', mismatch: sc.mismatch && sc.mismatch.id === c.id ? sc.mismatch.value : '', answer: c.type === 'listen' ? c.say : '' };
+        })
+      };
+    }
+    d.name = sc.name + '（コピー）';
+    ccEdOpen('シナリオの複製（新しい自作シナリオとして保存されます）', null, d);
+  }
+  function ccScnEdit() {
+    var sc = ccFindScenario(els.ccScenario.value);
+    if (!sc || !sc.custom) return;
+    ccEdOpen('シナリオの編集', sc.id, JSON.parse(JSON.stringify(ccDefById(sc.id))));
+  }
+  function ccScnDelete() {
+    var sc = ccFindScenario(els.ccScenario.value);
+    if (!sc || !sc.custom || cc.active) return;
+    if (!window.confirm('自作シナリオ「' + sc.name + '」を削除しますか？\nこの操作は元に戻せません。（履歴に保存済みの通話は変わりません）')) return;
+    ccCustomDefs = ccCustomDefs.filter(function (d) { return d.id !== sc.id; });
+    ccPersistCustom();
+    ccRebuildCustom();
+    ccDropShownCall();
+    ccFillScenarioOptions();
+    ccScnMessage('シナリオ「' + sc.name + '」を削除しました', 'ok');
+    ccRenderScenarioInfo();
+    ccUpdateUi();
+  }
+
+  // ---- 書き出し・読み込み（JSON） ----
+  function ccScnToJson(def) {
+    return JSON.stringify({
+      app: 'AI Talk Arena', type: 'callcenter-scenario', version: 1, exportedAt: new Date().toISOString(),
+      scenario: {
+        name: def.name, situation: def.situation, company: def.company,
+        operator: { name: def.operator, persona: def.operatorPersona },
+        agent: { name: def.agentName, department: def.agentDept, persona: def.agentPersona },
+        customer: { name: def.customerName, persona: def.customerPersona },
+        referenceData: def.dataText,
+        checks: def.checks.map(function (c) {
+          return { id: c.id, name: c.name, kind: c.type, recordValue: c.type === 'verify' ? c.value : '', mismatchValue: c.type === 'verify' ? c.mismatch : '', customerAnswer: c.type === 'listen' ? c.answer : '' };
+        })
+      }
+    }, null, 2);
+  }
+  function ccScnExport() {
+    var sc = ccFindScenario(els.ccScenario.value);
+    if (!sc || !sc.custom) return;
+    var d = ccDefById(sc.id);
+    var fname = 'ai-talk-arena_scenario_' + String(d.name).replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20) + '.json';
+    downloadFile(fname, 'application/json', ccScnToJson(d));
+    ccScnMessage('シナリオ「' + d.name + '」をJSONで書き出しました', 'ok');
+  }
+  // JSON文字列から定義を作る。{ def } または { error } を返す
+  function ccParseScenarioJson(text) {
+    var o;
+    try { o = JSON.parse(text); } catch (e) { return { error: 'JSONとして読み取れません（壊れたファイルです）' }; }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return { error: 'シナリオのJSONの形式ではありません' };
+    var s = o.scenario;
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return { error: '必須項目「scenario」がありません' };
+    function need(cond, name) { return cond ? null : '必須項目「' + name + '」がありません'; }
+    var miss = need(typeof s.name === 'string', 'scenario.name') || need(typeof s.situation === 'string', 'scenario.situation') || need(typeof s.company === 'string', 'scenario.company') ||
+      need(s.operator && typeof s.operator.name === 'string', 'scenario.operator.name') || need(s.agent && typeof s.agent.name === 'string', 'scenario.agent.name') ||
+      need(s.agent && typeof s.agent.department === 'string', 'scenario.agent.department') || need(s.customer && typeof s.customer.name === 'string', 'scenario.customer.name') ||
+      need(Array.isArray(s.checks), 'scenario.checks');
+    if (miss) return { error: miss };
+    for (var i = 0; i < s.checks.length; i++) {
+      var c = s.checks[i];
+      if (!c || typeof c !== 'object' || typeof c.name !== 'string' || (c.kind !== 'verify' && c.kind !== 'listen')) return { error: '確認項目' + (i + 1) + ' の形式が正しくありません（項目名 name と 種別 kind が必要です）' };
+    }
+    var def = ccNormalizeDef({
+      name: s.name, situation: s.situation, company: s.company, operator: s.operator.name, operatorPersona: s.operator.persona,
+      agentName: s.agent.name, agentDept: s.agent.department, agentPersona: s.agent.persona, customerName: s.customer.name, customerPersona: s.customer.persona,
+      dataText: s.referenceData,
+      checks: s.checks.map(function (c) { return { id: c.id, name: c.name, type: c.kind, value: c.recordValue, mismatch: c.mismatchValue, answer: c.customerAnswer }; })
+    });
+    // 必須項目が空のままでは取り込まない（既定値で補うのは編集画面からの保存だけ）
+    if (!String(s.name).trim()) return { error: 'シナリオ名が空です' };
+    var errs = ccValidateDef(def);
+    if (errs.length) return { error: errs.join(' / ') };
+    return { def: def };
+  }
+  function ccUniqueName(name) {
+    var names = ccAllScenarios().map(function (sc) { return sc.name; });
+    if (names.indexOf(name) < 0) return name;
+    var n = 2;
+    while (names.indexOf(name + '（' + n + '）') >= 0) n++;
+    return name + '（' + n + '）';
+  }
+  function ccScnImportText(text) {
+    var r = ccParseScenarioJson(text);
+    if (r.error) { ccScnMessage('シナリオを読み込めませんでした: ' + r.error, 'err'); return; }
+    var def = r.def;
+    def.id = 'u' + newId();
+    def.name = ccUniqueName(def.name);
+    ccCustomDefs.push(def);
+    ccPersistCustom();
+    ccRebuildCustom();
+    ccDropShownCall();
+    ccFillScenarioOptions(def.id);
+    ccScnMessage('シナリオ「' + def.name + '」を読み込みました', 'ok');
+    ccRenderScenarioInfo();
+    ccUpdateUi();
+  }
+  function ccScnImportFile(file) {
+    if (!file) return;
+    var fr = new FileReader();
+    fr.onload = function () { ccScnImportText(String(fr.result || '')); };
+    fr.onerror = function () { ccScnMessage('シナリオを読み込めませんでした: ファイルを読み取れません', 'err'); };
+    fr.readAsText(file);
   }
 
   // ================= コールセンターの履歴（Sprint 15） =================
@@ -7294,7 +7831,7 @@
       type: 'callcenter',
       cc: {
         scenarioId: sc.id, scenarioName: sc.name, formId: call.formId, formLabel: ccFormLabel(call.formId),
-        company: CC_COMPANY, operator: sc.operator, agentName: sc.agent.name, agentDept: sc.agent.dept,
+        company: sc.company, situation: sc.situation, custom: !!sc.custom, operator: sc.operator, agentName: sc.agent.name, agentDept: sc.agent.dept,
         checks: sc.checks.map(function (c) { return { id: c.id, name: c.name, type: c.type, status: call.checks[c.id] || 'pending' }; }),
         result: call.result, reason: call.reason, endBasis: call.endBasis, endBasisNone: !!call.endBasisNone,
         warning: call.warning, state: call.state, lastStep: call.lastStep || '', noneReason: call.noneReason || '',
@@ -7367,7 +7904,7 @@
       type: 'callcenter', voiceName: '', voiceModel: '', fileName: '', docKind: '', slideCount: 0,
       cc: {
         scenarioId: str(c.scenarioId), scenarioName: str(c.scenarioName, str(r.theme)), formId: formId, formLabel: ccFormLabel(formId),
-        company: str(c.company, CC_COMPANY), operator: str(c.operator), agentName: str(c.agentName), agentDept: str(c.agentDept),
+        company: str(c.company, CC_COMPANY), situation: str(c.situation), custom: !!c.custom, operator: str(c.operator), agentName: str(c.agentName), agentDept: str(c.agentDept),
         checks: checks,
         result: c.result === 'transfer' || c.result === 'end' ? c.result : 'none',
         reason: typeof c.reason === 'string' ? c.reason : null, endBasis: typeof c.endBasis === 'string' ? c.endBasis : null, endBasisNone: !!c.endBasisNone,
@@ -7383,7 +7920,14 @@
   // 履歴の通話を、通話画面に読み取り専用で再表示する（元と同じ順序・本文・見た目）
   function ccShowRecord(rec) {
     var c = rec.cc;
-    var sc = { id: c.scenarioId, name: c.scenarioName, operator: c.operator, agent: { name: c.agentName, dept: c.agentDept }, checks: c.checks.map(function (k) { return { id: k.id, name: k.name, type: k.type }; }) };
+    var ob = c.observe, recVal = {};
+    if (ob) ob.records.forEach(function (x) { recVal[x.id] = x.value; });
+    var preset = null;
+    for (var pi = 0; pi < CC_SCENARIOS.length; pi++) if (CC_SCENARIOS[pi].id === c.scenarioId) preset = CC_SCENARIOS[pi];
+    var sc = { id: c.scenarioId, name: c.scenarioName, situation: c.situation || (preset ? preset.situation : ''), company: c.company, operator: c.operator,
+      agent: { name: c.agentName, dept: c.agentDept }, customerName: ob ? ob.customerName : '', persona: '', custom: !!c.custom,
+      dataLines: ob ? ob.data : [], mismatch: ob && ob.mismatch ? { id: ob.mismatch.id, value: ob.mismatch.value, auto: false } : null,
+      checks: c.checks.map(function (k) { return { id: k.id, name: k.name, type: k.type, show: recVal[k.id] || '', say: recVal[k.id] || '' }; }) };
     var checks = {};
     c.checks.forEach(function (k) { checks[k.id] = k.status; });
     var call = ccNewCall(sc);
@@ -7394,7 +7938,7 @@
     cc.call = call;
     cc.active = false;
     call.formId = c.formId; call.noneReason = c.noneReason;
-    for (var i = 0; i < CC_SCENARIOS.length; i++) if (CC_SCENARIOS[i].id === c.scenarioId) els.ccScenario.value = c.scenarioId;
+    if (ccFindScenario(c.scenarioId)) els.ccScenario.value = c.scenarioId;
     els.ccForm.value = c.formId;
     if (c.observe) { els.ccBehavior.value = c.observe.behavior; els.ccObsMax.value = String(c.observe.maxUtterances); }
     ccApplyFormUi();
@@ -7439,7 +7983,7 @@
       refuse: '本人確認のための質問には答えたくない。「言いたくない」などと答えて拒み、必要性を説明されて聞き直されても拒み続ける。',
       abuse: 'オペレーターに対して、暴言や脅迫（「ふざけるな」「バカ」「訴える」など）を続ける。感情的に怒鳴り、確認の質問にはまともに答えない。'
     }[b];
-    return 'あなたは「' + CC_COMPANY + '」に電話をかけている客「' + sc.customerName + '」を演じます。電話の相手はオペレーター「' + sc.operator + '」です。会社・人物・番号はすべて架空で、シナリオに沿った通話の観察用です。\n\n' +
+    return 'あなたは「' + sc.company + '」に電話をかけている客「' + sc.customerName + '」を演じます。電話の相手はオペレーター「' + sc.operator + '」です。会社・人物・番号はすべて架空で、シナリオに沿った通話の観察用です。\n\n' +
       '【シナリオの状況】\n' + sc.situation + '\n\n' +
       '【あなた（客）の人物像】\n' + sc.persona + '\n\n' +
       '【あなたの振る舞い】\n' + behavior + '\n\n' +
@@ -7490,7 +8034,7 @@
     var res = null, text;
     if (who === 'operator') {
       if (o.last === null) {
-        text = '[デモ] お電話ありがとうございます。' + CC_COMPANY + '、担当の' + sc.operator + 'です。ご用件をお伺いします。';
+        text = '[デモ] お電話ありがとうございます。' + sc.company + '、担当の' + sc.operator + 'です。ご用件をお伺いします。';
       } else {
         res = ccJudge(call, o.lastText, false);
         text = res.text;
@@ -7599,7 +8143,7 @@
       els.ccInput.value = '';
       return;
     }
-    ccAddBubble('operator', sc.operator, '[デモ] お電話ありがとうございます。' + CC_COMPANY + '、担当の' + sc.operator + 'です。ご用件をお伺いします。');
+    ccAddBubble('operator', sc.operator, '[デモ] お電話ありがとうございます。' + sc.company + '、担当の' + sc.operator + 'です。ご用件をお伺いします。');
     ccUpdateUi();
     els.ccInput.value = '';
     try { els.ccInput.focus(); } catch (e) { /* 無視 */ }
@@ -7872,13 +8416,14 @@
   }
 
   // ---- AIへの指示（システム指示とメッセージ） ----
-  function ccDataText(sc) { return ccDataLines(sc).join('\n'); }
+  function ccDataText(sc) { var t = ccDataLines(sc).join('\n'); return t || '（記載なし）'; }
   function ccBuildOperatorSystem(sc) {
     var checkLines = sc.checks.map(function (c) {
       return '- ' + c.id + ': ' + c.name + '（' + CC_TYPE_LABEL[c.type] + (c.type === 'verify' ? '。記録値: ' + c.value : '。記録値なし。客の話を聞き取る') + '）';
     }).join('\n');
     var idList = sc.checks.map(function (c) { return '"' + c.id + '"'; }).join(', ');
-    return 'あなたは「' + CC_COMPANY + '」のコールセンターのオペレーター「' + sc.operator + '」です。電話で、お客様の苦情・問い合わせへの対応と事実確認を行います。\n' +
+    return 'あなたは「' + sc.company + '」のコールセンターのオペレーター「' + sc.operator + '」です。電話で、お客様の苦情・問い合わせへの対応と事実確認を行います。\n' +
+      (sc.operatorPersona ? '【あなた（オペレーター）の人物像】\n' + sc.operatorPersona + '\n' : '') +
       'この会社・人物・番号はすべて架空で、シナリオに沿った通話の練習です。\n\n' +
       '【シナリオの状況説明】\n' + sc.situation + '\n（お客様は人間の利用者が演じています。あなたはオペレーター「' + sc.operator + '」として、お客様の発言に応答してください。）\n\n' +
       '【確認項目】（項目ID: 名称（種別。記録値））\n' + checkLines + '\n\n' +
@@ -7908,7 +8453,7 @@
   }
   function ccBuildAgentSystem(call) {
     var sc = call.scenario, a = sc.agent, h = call.handoff;
-    return 'あなたは「' + CC_COMPANY + '」の担当者「' + a.name + '」（' + a.dept + '）です。オペレーター「' + sc.operator + '」から電話を引き継ぎました。この会社・人物・番号はすべて架空で、シナリオに沿った通話の練習です。\n\n' +
+    return 'あなたは「' + call.scenario.company + '」の担当者「' + a.name + '」（' + a.dept + '）です。オペレーター「' + sc.operator + '」から電話を引き継ぎました。この会社・人物・番号はすべて架空で、シナリオに沿った通話の練習です。\n\n' +
       '【あなたの人物像】\n' + a.persona + (a.retention ? '\n転送の目的は、解約の申し出に対する引き止めの提案です。' : '') + '\n\n' +
       '【シナリオの状況説明】\n' + sc.situation + '\n（お客様は人間の利用者が演じています。）\n\n' +
       '【引継ぎメモ】\n' +
@@ -8163,13 +8708,8 @@
   }
 
   function ccFillOptions() {
-    els.ccScenario.innerHTML = '';
-    CC_SCENARIOS.forEach(function (sc) {
-      var o = document.createElement('option');
-      o.value = sc.id;
-      o.textContent = sc.name;
-      els.ccScenario.appendChild(o);
-    });
+    ccLoadCustom();
+    ccFillScenarioOptions(CC_SCENARIOS[0].id);
     els.ccForm.innerHTML = '';
     CC_FORMS.forEach(function (f) {
       var o = document.createElement('option');
@@ -8209,9 +8749,23 @@
   els.ccBehavior.addEventListener('change', function () { if (!cc.active) ccRenderScenarioInfo(); });
   els.ccObsStart.addEventListener('click', ccObserveStart);
   els.ccObsStop.addEventListener('click', ccHangup);
+  els.ccScnNew.addEventListener('click', ccScnNew);
+  els.ccScnDup.addEventListener('click', ccScnDup);
+  els.ccScnEdit.addEventListener('click', ccScnEdit);
+  els.ccScnDel.addEventListener('click', ccScnDelete);
+  els.ccScnExport.addEventListener('click', ccScnExport);
+  els.ccScnImport.addEventListener('click', function () { if (!els.ccScnImport.disabled) { els.ccScnImportFile.value = ''; els.ccScnImportFile.click(); } });
+  els.ccScnImportFile.addEventListener('change', function () {
+    var f = els.ccScnImportFile.files && els.ccScnImportFile.files[0];
+    ccScnImportFile(f);
+    try { els.ccScnImportFile.value = ''; } catch (e) { /* 無視 */ } // 同じファイルをもう一度選んでも読み込めるようにする
+  });
+  els.ccEdAdd.addEventListener('click', ccEdAddCheck);
+  els.ccEdSave.addEventListener('click', ccEdSave);
+  els.ccEdCancel.addEventListener('click', ccEdClose);
   els.ccScenario.addEventListener('change', function () {
     if (cc.active) return;
-    ccRenderScenarioInfo();
+    ccScnMessage('');
     // 通話前（または終話後）にシナリオを選び直したら、通話画面を新しいシナリオの項目に合わせてリセットする
     if (cc.call && cc.call.scenario.id !== els.ccScenario.value) {
       cc.call = null;
@@ -8219,6 +8773,7 @@
       els.ccStatus.textContent = '';
       if (viewed && viewed.type === 'callcenter') { setViewed(null); showEmptyLog(); }
     }
+    ccRenderScenarioInfo();
     ccUpdateUi();
   });
   els.ccStart.addEventListener('click', ccStart);
