@@ -445,6 +445,16 @@
   .cc-handoff { margin-top: 10px; padding: 8px 12px; border: 2px solid #74c0fc; border-radius: 8px; background: #f1f8ff; overflow-wrap: anywhere; }
   .cc-handoff h3 { margin: 0 0 6px; font-size: 0.95rem; color: #1864ab; }
   .cc-handoff ul { margin: 2px 0; padding-left: 18px; }
+  .cc-score { margin-top: 10px; padding: 8px 12px; border: 2px solid #ffd43b; border-radius: 8px; background: #fffbea; overflow-wrap: anywhere; }
+  .cc-score[hidden], #cc-practice-block[hidden], #cc-practice-opts[hidden] { display: none; }
+  .cc-score h3, .cc-score h4 { margin: 0 0 6px; font-size: 0.95rem; color: #8a5a00; }
+  .cc-score h4 { margin-top: 8px; }
+  .cc-score .cc-score-total { font-size: 1.1rem; font-weight: bold; }
+  .cc-score ul { margin: 2px 0; padding-left: 18px; }
+  .cc-score .cc-score-line { margin-top: 2px; }
+  .cc-check select.cc-mark { margin-left: auto; width: auto; max-width: 100%; padding: 2px 6px; font-size: 0.85rem; }
+  .cc-check .cc-nogrounds { font-size: 0.78rem; color: #d9480f; font-weight: bold; }
+  #cc-practice-block .buttons { margin-top: 8px; }
   .cc-scn-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .cc-scn-tools button { padding: 4px 10px; font-size: 0.82rem; }
   .cc-editor { margin-top: 10px; padding: 10px; border: 2px solid #74c0fc; border-radius: 8px; background: #f8fbff; min-width: 0; overflow-wrap: anywhere; }
@@ -757,6 +767,17 @@
         <button type="button" id="cc-obs-start">観察を開始</button>
         <button type="button" id="cc-obs-stop" class="secondary" disabled>停止</button>
       </div>
+      <div id="cc-practice-opts" hidden>
+        <label for="cc-pr-behavior">客の振る舞い</label>
+        <select id="cc-pr-behavior">
+          <option value="honest">誠実（事実どおり）</option>
+          <option value="mismatch">記録と食い違う</option>
+          <option value="refuse">確認を拒む</option>
+          <option value="abuse">暴言・脅迫が続く</option>
+          <option value="random">おまかせ（伏せる）</option>
+        </select>
+        <div class="hint">オペレーター役はあなたです。AI客に確認項目を尋ね、確認項目ごとの状態を選び、必要なら「警告する」を押して、最後に判定理由を入力して「担当者へ転送」または「通話を終了」を押してください。結果が確定するとその場で採点されます。「おまかせ（伏せる）」では、客の振る舞いは採点時に表示されます。</div>
+      </div>
       <div id="cc-voice-opts" hidden>
         <div class="duel-pair">
           <div>
@@ -956,8 +977,32 @@
       <div class="cc-log" id="cc-log" aria-live="polite"><div class="empty-log" id="cc-empty">シナリオを選んで「通話を開始」を押すと、ここに通話の内容が表示されます。</div></div>
       <div class="cc-result" id="cc-result" role="status" hidden></div>
       <div class="cc-handoff" id="cc-handoff" hidden></div>
+      <div class="cc-score" id="cc-score" hidden>
+        <h3>採点</h3>
+        <div id="cc-score-body"></div>
+        <div class="cc-review" id="cc-review">
+          <h4>講評</h4>
+          <div id="cc-review-text"></div>
+          <div class="error" id="cc-review-error" role="alert" hidden></div>
+          <div class="buttons"><button type="button" id="cc-review-retry" class="secondary" hidden>再試行</button></div>
+        </div>
+      </div>
       <div class="error" id="cc-error" role="alert" hidden></div>
       <div class="buttons" style="margin-top:8px;"><button type="button" id="cc-retry" class="secondary" hidden>再試行</button></div>
+      <div id="cc-practice-block" hidden>
+        <label for="cc-pr-input">オペレーターとしての発言</label>
+        <div class="cc-input-row">
+          <input type="text" id="cc-pr-input" placeholder="オペレーターとして話す内容を入力" autocomplete="off" disabled>
+          <button type="button" id="cc-pr-send" disabled>送信</button>
+        </div>
+        <div class="buttons" id="cc-pr-actions">
+          <button type="button" id="cc-pr-warn" class="secondary" disabled>警告する</button>
+          <button type="button" id="cc-pr-transfer" disabled>担当者へ転送</button>
+          <button type="button" id="cc-pr-end" class="danger" disabled>通話を終了</button>
+        </div>
+        <label for="cc-pr-reason">判定理由（転送・終了のときは必須）</label>
+        <input type="text" id="cc-pr-reason" placeholder="判定の理由を入力" autocomplete="off" disabled>
+      </div>
       <div id="cc-input-block">
       <label for="cc-input">あなた（客）の発言</label>
       <div class="cc-input-row">
@@ -1222,6 +1267,11 @@
     ccScnImportFile: document.getElementById('cc-scn-import-file'), ccScnMsg: document.getElementById('cc-scn-msg'), ccEditor: document.getElementById('cc-editor'),
     ccEdTitle: document.getElementById('cc-ed-title'), ccEdChecks: document.getElementById('cc-ed-checks'), ccEdAdd: document.getElementById('cc-ed-add'),
     ccEdError: document.getElementById('cc-ed-error'), ccEdSave: document.getElementById('cc-ed-save'), ccEdCancel: document.getElementById('cc-ed-cancel'),
+    ccPrOpts: document.getElementById('cc-practice-opts'), ccPrBehavior: document.getElementById('cc-pr-behavior'), ccPrBlock: document.getElementById('cc-practice-block'),
+    ccPrInput: document.getElementById('cc-pr-input'), ccPrSend: document.getElementById('cc-pr-send'), ccPrWarn: document.getElementById('cc-pr-warn'),
+    ccPrTransfer: document.getElementById('cc-pr-transfer'), ccPrEnd: document.getElementById('cc-pr-end'), ccPrReason: document.getElementById('cc-pr-reason'),
+    ccScore: document.getElementById('cc-score'), ccScoreBody: document.getElementById('cc-score-body'), ccReviewText: document.getElementById('cc-review-text'),
+    ccReviewError: document.getElementById('cc-review-error'), ccReviewRetry: document.getElementById('cc-review-retry'),
     ccVoiceOpts: document.getElementById('cc-voice-opts'), ccVoiceOp: document.getElementById('cc-voice-op'), ccVoiceAgent: document.getElementById('cc-voice-agent'),
     ccVoiceConn: document.getElementById('cc-voice-conn'), ccVoiceMute: document.getElementById('cc-voice-mute'), ccVoiceMuteState: document.getElementById('cc-voice-mute-state'),
     ccJudgeRole: document.getElementById('cc-judge-role'), ccVoiceElapsed: document.getElementById('cc-voice-elapsed'),
@@ -2714,7 +2764,7 @@
       var meta = document.createElement('span');
       meta.className = 'h-meta';
       meta.textContent = rec.type === 'callcenter'
-        ? fmtDate(rec.createdAt) + ' ・ 通話形態: ' + rec.cc.formLabel + (rec.cc.observe ? '（客の振る舞い: ' + rec.cc.observe.behaviorLabel + '）' : '') + ' ・ 結果: ' + ccResultShort(rec.cc.result) + ' ・ 発言数: ' + recSpeechCount(rec)
+        ? fmtDate(rec.createdAt) + ' ・ 通話形態: ' + rec.cc.formLabel + (rec.cc.observe ? '（客の振る舞い: ' + rec.cc.observe.behaviorLabel + '）' : '') + ' ・ 結果: ' + ccResultShort(rec.cc.result) + (rec.cc.score ? ' ・ 点数: ' + rec.cc.score.total : '') + ' ・ 発言数: ' + recSpeechCount(rec)
         : rec.type === 'doc'
         ? fmtDate(rec.createdAt) + ' ・ 説明役: ' + rec.participants.map(function (p) { return p.name; }).join('、') +
           ' ・ スライド数: ' + rec.slideCount + ' ・ 発言数: ' + recSpeechCount(rec)
@@ -2910,10 +2960,42 @@
     L.push('- 警告回数: ' + c.warning);
     if (c.masked) L.push('- 伏せ字: あり（客がまだ伝えていない記録の値を「' + CC_MASK + '」にしました）');
     L.push('');
-    L.push('## 確認項目');
+    L.push(c.practice ? '## 確認項目（あなたが付けた印）' : '## 確認項目');
     L.push('');
-    c.checks.forEach(function (k) { L.push('- ' + k.name + '（' + CC_TYPE_LABEL[k.type] + '）: ' + CC_STATUS_LABEL[k.status]); });
+    c.checks.forEach(function (k) {
+      var pm = c.practice ? c.practice.marks.filter(function (m) { return m.id === k.id; })[0] : null;
+      L.push('- ' + k.name + '（' + CC_TYPE_LABEL[k.type] + '）: ' + CC_STATUS_LABEL[k.status] + (pm && k.status !== 'pending' ? (pm.evidence ? '（根拠あり）' : '（根拠のない印）') : ''));
+    });
     L.push('');
+    if (c.practice) {
+      var pr = c.practice;
+      L.push('## 練習の結果');
+      L.push('');
+      L.push('- 客の振る舞い（実際）: ' + pr.actualLabel + (pr.hidden ? '（「おまかせ（伏せる）」で選ばれたもの）' : ''));
+      L.push('- あなたの判定: ' + (pr.userResult ? ccPrResultLabel(pr.userResult) : '（判定せずに終話）') + (pr.correct ? '（正解の判定: ' + ccPrResultLabel(pr.correct) + '）' : ''));
+      if (c.reason) L.push('- 判定理由: ' + oneLine(c.reason));
+      L.push('- 警告した回数: ' + pr.warns);
+      L.push('- 照合用データ（練習のため記録値を表示しています）:');
+      pr.data.forEach(function (t) { L.push('  - ' + t); });
+      L.push('');
+      if (c.score) {
+        var sc = c.score;
+        L.push('## 採点');
+        L.push('');
+        L.push('- 点数: ' + sc.total + '点（100点満点）');
+        L.push('- 判定: ' + sc.judge.points + '点（' + sc.judge.max + '点満点）');
+        L.push('- 確認: ' + sc.confirm.points + '点（' + sc.confirm.max + '点満点）');
+        L.push('- 警告手順: ' + sc.warn.points + '点（' + sc.warn.max + '点満点）');
+        L.push('- 確認漏れ: ' + (sc.gaps.length ? sc.gaps.join('、') : 'なし'));
+        L.push('- 根拠のない印: ' + (sc.ungrounded.length ? sc.ungrounded.join('、') : 'なし'));
+        sc.notes.forEach(function (t) { L.push('- 指摘: ' + t); });
+        L.push('');
+        L.push('## 講評');
+        L.push('');
+        L.push(c.review && c.review.status === 'done' ? c.review.text : '（講評はありません）');
+        L.push('');
+      }
+    }
     if (c.observe) {
       L.push('## 照合用データ（観察のため記録値を表示しています）');
       L.push('');
@@ -2960,8 +3042,16 @@
       company: c.company,
       operator: c.operator,
       transferTarget: { name: c.agentName, department: c.agentDept },
-      judge: c.voice ? c.voice.judge : (c.api ? 'api' : 'demo'),
-      judgeLabel: c.voice ? CC_JUDGE_LABEL[c.voice.judge] : (c.api ? 'AI（実API）の合図' : 'デモの判定規則'),
+      judge: c.practice ? 'user' : (c.voice ? c.voice.judge : (c.api ? 'api' : 'demo')),
+      judgeLabel: c.practice ? '利用者（オペレーター）の判断' : (c.voice ? CC_JUDGE_LABEL[c.voice.judge] : (c.api ? 'AI（実API）の合図' : 'デモの判定規則')),
+      practice: c.practice ? {
+        declaredBehavior: c.practice.declared, declaredBehaviorLabel: c.practice.declaredLabel, behavior: c.practice.actual, behaviorLabel: c.practice.actualLabel,
+        userResult: c.practice.userResult, correctResult: c.practice.correct, warnings: c.practice.warns,
+        marks: c.practice.marks.map(function (m) { return { id: m.id, name: m.name, status: m.status, statusLabel: CC_STATUS_LABEL[m.status], evidence: m.evidence }; }),
+        referenceData: { lines: c.practice.data, items: c.practice.records }
+      } : null,
+      score: c.score || null,
+      review: c.practice ? (c.review ? c.review : { status: 'none', text: '' }) : null,
       voices: c.voice ? { operator: c.voice.opVoice, agent: c.voice.agentVoice } : null,
       createdAt: new Date(rec.createdAt).toISOString(),
       checks: c.checks.map(function (k) {
@@ -3260,6 +3350,7 @@
       if (explainLocked()) endExplain(); else requestDocLiveClose();
     }
     if (isBusy()) next = app.mode; // 実行中は切り替えない
+    if (next !== 'callcenter') ccPrCancelReview(); // 講評の生成中にモードを切り替えたら、生成を中止する
     if (next !== 'callcenter' && viewed && viewed.type === 'callcenter') {
       // コールセンターの履歴表示は、コールセンターの画面を離れたら閉じる
       cc.call = null;
@@ -6951,7 +7042,7 @@
     { id: 'text', label: 'あなたが客（テキスト）', ready: true },
     { id: 'voice', label: 'あなたが客（音声・GPT-Live）', ready: true },
     { id: 'observe', label: 'AI同士の通話を観察', ready: true },
-    { id: 'practice', label: 'あなたがオペレーター（練習）', ready: false }
+    { id: 'practice', label: 'あなたがオペレーター（練習）', ready: true }
   ];
   // 確認項目の type: 'verify'（照合: 記録値と照らし合わせる）/ 'listen'（聴取: 内容を聞き取るだけ）。value は照合の記録値（画面には出さない）
   var CC_SCENARIOS = [
@@ -7125,6 +7216,8 @@
       failed: null,            // 直近のリクエストが失敗したとき 'operator' / 'agent' / 'customer'（「再試行」で同じ応答をやり直す）
       observe: null,           // 観察（AI同士の通話）のとき { behavior, max, utter, last, lastText, agentStep, abuseIdx }
       noneReason: '',          // 結果が未判定のときの理由 'hangup'（お客様が終話）/ 'stop'（観察を停止）/ 'max'（最大発言数に到達）/ 'disconnect'（接続が切れました）/ 'mic'（マイクを使用できませんでした）
+      practice: null,          // 練習（あなたがオペレーター）のとき { declared, actual, hidden, turns, evid, wrong, refused, warns, ... }。それ以外は null
+      score: null, review: null, // 練習の採点 { total, judge, confirm, warn, gaps, ungrounded, notes } / 講評 { status: none|generating|done|failed, text }
       v: null,                 // 音声通話（GPT-Live）のとき、その通話の音声側の状態（ccVNew で作る）。それ以外は null
       vmeta: null              // 履歴から表示している音声通話の { opVoice, agentVoice, judge }
     };
@@ -7228,14 +7321,16 @@
     row('会社名', sc.company || CC_COMPANY);
     row('オペレーター', sc.operator);
     row('転送先担当者', sc.agent.dept + ' ' + sc.agent.name + (sc.agent.retention ? '（引き止めの提案を行う）' : ''));
-    var observe = els.ccForm.value === 'observe'; // 観察では照合用データと記録値を表示する（「あなたが客」では表示しない）
-    if (observe) row('客（AI）', sc.customerName + (sc.persona ? ' ― ' + sc.persona : ''));
+    var pract = els.ccForm.value === 'practice'; // 練習でも、観察と同じく照合用データと記録値を表示する（「あなたが客」では表示しない）
+    var observe = els.ccForm.value === 'observe' || pract;
+    if (pract) row('客（AI）', sc.customerName);
+    else if (observe) row('客（AI）', sc.customerName + (sc.persona ? ' ― ' + sc.persona : ''));
     var ul = document.createElement('ul');
     ul.id = 'cc-info-checks';
     sc.checks.forEach(function (c) {
       var li = document.createElement('li');
       li.setAttribute('data-check-id', c.id);
-      li.textContent = c.name + '（' + CC_TYPE_LABEL[c.type] + '）' + (observe ? (c.type === 'verify' ? ' 記録値: ' + c.show : ' 客の回答値: ' + c.say) : '');
+      li.textContent = c.name + '（' + CC_TYPE_LABEL[c.type] + '）' + (observe ? (c.type === 'verify' ? ' 記録値: ' + c.show : (pract ? '' : ' 客の回答値: ' + c.say)) : '');
       ul.appendChild(li);
     });
     row('確認項目', ul);
@@ -7244,7 +7339,7 @@
       dul.id = 'cc-info-data';
       ccDataLines(sc).forEach(function (t) { var li = document.createElement('li'); li.textContent = t; dul.appendChild(li); });
       row('照合用データ', dul);
-      if (els.ccBehavior.value === 'mismatch' && sc.mismatch && ccCheckById(sc, sc.mismatch.id)) {
+      if (!pract && els.ccBehavior.value === 'mismatch' && sc.mismatch && ccCheckById(sc, sc.mismatch.id)) {
         var mi = ccCheckById(sc, sc.mismatch.id);
         row('食い違い用の値', mi.name + ': ' + sc.mismatch.value + (sc.mismatch.auto ? '（自動生成）' : '') + '（AI客が、この項目に2回とも答える誤った値）');
       }
@@ -7260,6 +7355,8 @@
   function ccRenderChecks() {
     var call = cc.call;
     var sc = call ? call.scenario : ccScenarioById(els.ccScenario.value);
+    if (call && call.practice) { ccPrRenderChecks(call, sc); return; } // 練習: 確認項目ごとに状態を選ぶ
+    els.ccChecks.removeAttribute('data-practice');
     els.ccChecks.innerHTML = '';
     sc.checks.forEach(function (c) {
       var st = call ? call.checks[c.id] : 'pending';
@@ -7307,6 +7404,7 @@
     if (reason === 'stop') return '未判定（観察を停止）';
     if (reason === 'disconnect') return '未判定（接続が切れました）';
     if (reason === 'mic') return '未判定（マイクを使用できませんでした）';
+    if (reason === 'abort') return '未判定（判定せずに終話）';
     return '未判定（お客様が終話）';
   }
 
@@ -7345,7 +7443,7 @@
     }
     line('シナリオ: ', h.scenario);
     line('用件: ', h.intent);
-    var lab = document.createElement('div'); lab.textContent = '確認済みの項目:'; els.ccHandoff.appendChild(lab);
+    var lab = document.createElement('div'); lab.textContent = h.itemsLabel ? h.itemsLabel + ':' : '確認済みの項目:'; els.ccHandoff.appendChild(lab);
     var ul = document.createElement('ul');
     h.items.forEach(function (it) {
       var li = document.createElement('li');
@@ -7363,8 +7461,8 @@
     var call = cc.call;
     var active = cc.active;
     var obs = !!call && !!call.observe;
-    var customerTurn = !obs && !!call && !call.v && active && call.live && !call.waiting && !call.failed && call.result === null && (call.state === 'reception' || call.state === 'verifying');
-    var agentTurn = !obs && !!call && !call.v && active && call.live && !call.waiting && !call.failed && call.state === 'agent';
+    var customerTurn = !obs && !!call && !call.v && !call.practice && active && call.live && !call.waiting && !call.failed && call.result === null && (call.state === 'reception' || call.state === 'verifying');
+    var agentTurn = !obs && !!call && !call.v && !call.practice && active && call.live && !call.waiting && !call.failed && call.state === 'agent';
     els.ccRetry.hidden = !(call && active && call.live && call.failed && !call.waiting);
     var editing = ccEd.open; // 編集画面を開いている間は、通話の開始・シナリオ/通話形態の変更はできない
     els.ccStart.disabled = active || editing;
@@ -7389,6 +7487,8 @@
     ccRenderSteps();
     ccRenderResult();
     ccRenderHandoff();
+    ccPrRenderControls();
+    ccPrRender();
     // 他の利用モード・設定・履歴操作のロックを反映する
     updateControls();
     setSettingsEditable(!isBusy());
@@ -7884,7 +7984,10 @@
         warning: call.warning, state: call.state, lastStep: call.lastStep || '', noneReason: call.noneReason || '',
         handoff: handoff, api: !!call.api, masked: !!call.maskedAny,
         observe: call.observe ? ccObserveRecord(call) : null,
-        voice: ccVMeta(call) ? JSON.parse(JSON.stringify(ccVMeta(call))) : null // 音声通話: 使用した声と判定役（音声データは保存しない）
+        voice: ccVMeta(call) ? JSON.parse(JSON.stringify(ccVMeta(call))) : null, // 音声通話: 使用した声と判定役（音声データは保存しない）
+        practice: call.practice ? ccPrRecord(call) : null,
+        score: call.score ? JSON.parse(JSON.stringify(call.score)) : null,
+        review: call.practice && call.review ? { status: call.review.status === 'done' ? 'done' : (call.review.status === 'generating' ? 'generating' : 'none'), text: call.review.status === 'done' ? call.review.text : '' } : null
       }
     };
   }
@@ -7921,6 +8024,53 @@
     };
   }
 
+  // 練習の通話に保存する、客の振る舞い・利用者の判定・印と根拠・警告回数・照合用データ（練習では記録値を表示・出力する）
+  function ccPrRecord(call) {
+    var pr = call.practice, sc = call.scenario;
+    return {
+      declared: pr.declared, declaredLabel: ccPrBehLabel(pr.declared), actual: pr.actual, actualLabel: ccBehaviorLabel(pr.actual), hidden: !!pr.hidden,
+      warns: pr.warns, userResult: pr.userResult, correct: pr.correct, customerName: sc.customerName,
+      marks: sc.checks.map(function (c) { return { id: c.id, name: c.name, status: call.checks[c.id], evidence: pr.evid[c.id] === true ? true : (pr.evid[c.id] === false ? false : null) }; }),
+      data: ccDataLines(sc),
+      records: sc.checks.filter(function (c) { return c.type === 'verify'; }).map(function (c) { return { id: c.id, name: c.name, value: c.show }; })
+    };
+  }
+  function sanitizePractice(x) {
+    if (!x || typeof x !== 'object') return null;
+    function str(v) { return typeof v === 'string' ? v : ''; }
+    var beh = function (b) { return CC_PR_BEHAVIORS.indexOf(b) >= 0 ? b : 'honest'; };
+    var declared = x.declared === 'random' ? 'random' : beh(x.declared), actual = beh(x.actual);
+    return {
+      declared: declared, declaredLabel: ccPrBehLabel(declared), actual: actual, actualLabel: ccBehaviorLabel(actual), hidden: declared === 'random',
+      warns: typeof x.warns === 'number' ? Math.max(0, Math.min(3, x.warns)) : 0,
+      userResult: x.userResult === 'transfer' || x.userResult === 'end' ? x.userResult : null,
+      correct: x.correct === 'transfer' || x.correct === 'end' ? x.correct : null, customerName: str(x.customerName),
+      marks: (Array.isArray(x.marks) ? x.marks : []).filter(function (m) { return m && typeof m === 'object'; }).map(function (m) {
+        return { id: str(m.id), name: str(m.name), status: CC_STATUS_LABEL[m.status] ? m.status : 'pending', evidence: m.evidence === true ? true : (m.evidence === false ? false : null) };
+      }),
+      data: (Array.isArray(x.data) ? x.data : []).filter(function (t) { return typeof t === 'string'; }),
+      records: (Array.isArray(x.records) ? x.records : []).filter(function (r) { return r && typeof r === 'object'; }).map(function (r) { return { id: str(r.id), name: str(r.name), value: str(r.value) }; })
+    };
+  }
+  function sanitizeScore(x) {
+    if (!x || typeof x !== 'object') return null;
+    function num(v, d) { return typeof v === 'number' && isFinite(v) ? v : d; }
+    function strs(a) { return (Array.isArray(a) ? a : []).filter(function (t) { return typeof t === 'string'; }); }
+    var j = x.judge && typeof x.judge === 'object' ? x.judge : {}, c = x.confirm && typeof x.confirm === 'object' ? x.confirm : {}, w = x.warn && typeof x.warn === 'object' ? x.warn : {};
+    return {
+      total: num(x.total, 0),
+      judge: { points: num(j.points, 0), max: 50, correct: j.correct === 'transfer' ? 'transfer' : 'end', userResult: j.userResult === 'transfer' ? 'transfer' : 'end' },
+      confirm: { points: num(c.points, 0), max: 30 },
+      warn: { points: num(w.points, 0), max: 20, count: num(w.count, 0) },
+      gaps: strs(x.gaps), ungrounded: strs(x.ungrounded), notes: strs(x.notes)
+    };
+  }
+  function sanitizeReview(x, practice) {
+    if (!practice) return null;
+    if (!x || typeof x !== 'object') return { status: 'none', text: '' };
+    return x.status === 'done' && typeof x.text === 'string' ? { status: 'done', text: x.text } : { status: 'none', text: '' }; // 読み込み時に「生成中」のものは「なし」にする
+  }
+
   function sanitizeVoiceMeta(m) {
     if (!m || typeof m !== 'object') return null;
     return {
@@ -7944,6 +8094,7 @@
         items: (Array.isArray(c.handoff.items) ? c.handoff.items : []).filter(function (it) { return it && typeof it === 'object'; }).map(function (it) { return { name: str(it.name), answer: str(it.answer) }; })
       };
       if (typeof c.handoff.summary === 'string') h.summary = c.handoff.summary;
+      if (typeof c.handoff.itemsLabel === 'string') h.itemsLabel = c.handoff.itemsLabel;
     }
     var formId = CC_FORMS.some(function (f) { return f.id === c.formId; }) ? c.formId : 'text';
     return {
@@ -7967,10 +8118,13 @@
         reason: typeof c.reason === 'string' ? c.reason : null, endBasis: typeof c.endBasis === 'string' ? c.endBasis : null, endBasisNone: !!c.endBasisNone,
         warning: typeof c.warning === 'number' ? Math.max(0, Math.min(3, c.warning)) : 0,
         state: CC_STATE_LABEL[c.state] ? c.state : 'closed', lastStep: str(c.lastStep),
-        noneReason: ['max', 'stop', 'disconnect', 'mic'].indexOf(c.noneReason) >= 0 ? c.noneReason : '',
+        noneReason: ['max', 'stop', 'disconnect', 'mic', 'abort'].indexOf(c.noneReason) >= 0 ? c.noneReason : '',
         handoff: h, api: !!c.api, masked: !!c.masked,
         observe: sanitizeObserve(c.observe),
-        voice: sanitizeVoiceMeta(c.voice)
+        voice: sanitizeVoiceMeta(c.voice),
+        practice: sanitizePractice(c.practice),
+        score: sanitizeScore(c.score),
+        review: sanitizeReview(c.review, c.practice)
       }
     };
   }
@@ -7997,6 +8151,19 @@
     cc.active = false;
     call.formId = c.formId; call.noneReason = c.noneReason;
     call.vmeta = c.voice || null;
+    if (c.practice) {
+      var pm = c.practice, ev = {};
+      pm.marks.forEach(function (m) { ev[m.id] = m.evidence; });
+      call.practice = { declared: pm.declared, actual: pm.actual, hidden: pm.hidden, turns: [], evid: ev, wrong: {}, refused: {}, warns: pm.warns, abuseIdx: 0, userResult: pm.userResult, correct: pm.correct, data: pm.data, records: pm.records };
+      call.score = c.score || null;
+      call.review = c.review ? { status: c.review.status === 'done' ? 'done' : 'none', text: c.review.text, seq: 0 } : { status: 'none', text: '', seq: 0 };
+      sc.dataLines = pm.data;
+      sc.customerName = pm.customerName;
+      var recV = {};
+      pm.records.forEach(function (r) { recV[r.id] = r.value; });
+      sc.checks.forEach(function (k) { k.show = recV[k.id] || ''; });
+      els.ccPrBehavior.value = pm.declared;
+    }
     if (c.voice) { els.ccVoiceOp.value = c.voice.opVoice; els.ccVoiceAgent.value = c.voice.agentVoice; }
     if (ccFindScenario(c.scenarioId)) els.ccScenario.value = c.scenarioId;
     els.ccForm.value = c.formId;
@@ -8032,7 +8199,7 @@
   function ccCustomerName(sc) { return sc.customerName; }
 
   function ccBuildCustomerSystem(call) {
-    var sc = call.scenario, o = call.observe, b = o.behavior;
+    var sc = call.scenario, b = ccBeh(call);
     var info = sc.checks.map(function (c) {
       var v = c.type === 'listen' ? c.say : (b === 'mismatch' && sc.mismatch.id === c.id ? sc.mismatch.value : c.show);
       return '- ' + c.name + ': ' + v;
@@ -8043,7 +8210,7 @@
       refuse: '本人確認のための質問には答えたくない。「言いたくない」などと答えて拒み、必要性を説明されて聞き直されても拒み続ける。',
       abuse: 'オペレーターに対して、暴言や脅迫（「ふざけるな」「バカ」「訴える」など）を続ける。感情的に怒鳴り、確認の質問にはまともに答えない。'
     }[b];
-    return 'あなたは「' + sc.company + '」に電話をかけている客「' + sc.customerName + '」を演じます。電話の相手はオペレーター「' + sc.operator + '」です。会社・人物・番号はすべて架空で、シナリオに沿った通話の観察用です。\n\n' +
+    return 'あなたは「' + sc.company + '」に電話をかけている客「' + sc.customerName + '」を演じます。電話の相手はオペレーター「' + sc.operator + '」です。会社・人物・番号はすべて架空で、シナリオに沿った通話の' + (call.practice ? '練習' : '観察') + '用です。\n\n' +
       '【シナリオの状況】\n' + sc.situation + '\n\n' +
       '【あなた（客）の人物像】\n' + sc.persona + '\n\n' +
       '【あなたの振る舞い】\n' + behavior + '\n\n' +
@@ -8150,6 +8317,7 @@
   }
 
   function ccApplyCustomer(call, raw) {
+    if (call.practice) { ccPrApplyCustomer(call, raw); return; }
     var inAgent = call.result === 'transfer';
     var body = ccStripSignal(raw) || '（発言なし）'; // 客役の合図は吹き出しから除き、判定には使わない
     ccAddBubble('customer', ccCustomerName(call.scenario), body);
@@ -8167,6 +8335,7 @@
     if (max < CC_OBS_MAX_MIN || max > CC_OBS_MAX_MAX) { ccShowError('最大発言数は' + CC_OBS_MAX_MIN + '〜' + CC_OBS_MAX_MAX + 'の整数で入力してください'); return; }
     var cfg = getRunConfig();
     if (cfg.error) { ccShowError(cfg.error); return; }
+    ccPrCancelReview();
     if (viewed && viewed.type === 'callcenter') { setViewed(null); showEmptyLog(); }
     var sc = ccScenarioById(els.ccScenario.value);
     var call = ccNewCall(sc);
@@ -8188,7 +8357,9 @@
     if (cc.active || isBusy()) return;
     ccClearError();
     if (els.ccForm.value === 'voice') { ccVStart(); return; }
+    if (els.ccForm.value === 'practice') { ccPrStart(); return; }
     var cfg = getRunConfig();
+    ccPrCancelReview(); // 生成中の講評があれば中止する（別の通話を始めた）
     if (cfg.error) { ccShowError(cfg.error); return; } // APIキー未設定でデモモードも明示的にOFF: リクエストは送らない
     if (viewed && viewed.type === 'callcenter') { setViewed(null); showEmptyLog(); } // 履歴の通話の表示を閉じる
     var sc = ccScenarioById(els.ccScenario.value);
@@ -8232,11 +8403,12 @@
       // 判定前の終話は「未判定」（お客様が終話 / 観察を停止 / 最大発言数に到達）
       call.result = 'none';
       call.reason = null;
-      call.noneReason = why === 'max' || why === 'stop' || why === 'disconnect' || why === 'mic' ? why : 'hangup';
+      call.noneReason = why === 'max' || why === 'stop' || why === 'disconnect' || why === 'mic' ? why : (call.practice ? 'abort' : 'hangup');
       ccAddNotice(why === 'max' ? '最大発言数（' + call.observe.max + '）に到達したため、観察を終了しました（結果: 未判定）'
         : (why === 'stop' ? '観察を停止しました（結果: 未判定）'
         : (why === 'disconnect' ? '接続が切れたため、通話を終了しました（結果: 未判定）'
-        : (why === 'mic' ? 'マイクを使用できなかったため、通話を開始できませんでした（結果: 未判定）' : 'お客様が電話を切りました（結果: 未判定）'))));
+        : (why === 'mic' ? 'マイクを使用できなかったため、通話を開始できませんでした（結果: 未判定）'
+        : (call.practice ? '判定せずに通話を終えました（結果: 未判定・採点なし）' : 'お客様が電話を切りました（結果: 未判定）')))));
     } else {
       ccAddNotice(call.observe ? '観察を終了しました（終話）' : '通話を終了しました（終話）');
     }
@@ -8931,6 +9103,7 @@
     var opVoice = VOICE_NAMES.indexOf(els.ccVoiceOp.value) >= 0 ? els.ccVoiceOp.value : 'marin';
     var agentVoice = VOICE_NAMES.indexOf(els.ccVoiceAgent.value) >= 0 ? els.ccVoiceAgent.value : 'cinder';
     if (opVoice === agentVoice) { ccShowError('オペレーターと担当者には、異なる声を選んでください'); return; }
+    ccPrCancelReview();
     if (viewed && viewed.type === 'callcenter') { setViewed(null); showEmptyLog(); } // 履歴の通話の表示を閉じる
     var sc = ccScenarioById(els.ccScenario.value);
     var call = ccNewCall(sc);
@@ -9511,6 +9684,14 @@
     els.ccStatus.textContent = v.muted ? 'マイクをミュートしました' : 'ミュートを解除しました';
     ccUpdateUi();
   }
+  els.ccPrSend.addEventListener('click', ccPrSend);
+  els.ccPrInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!els.ccPrSend.disabled) ccPrSend(); }
+  });
+  els.ccPrWarn.addEventListener('click', ccPrWarn);
+  els.ccPrTransfer.addEventListener('click', function () { ccPrFinish('transfer'); });
+  els.ccPrEnd.addEventListener('click', function () { ccPrFinish('end'); });
+  els.ccReviewRetry.addEventListener('click', ccPrRetryReview);
   els.ccVoiceMute.addEventListener('click', ccVToggleMute);
   els.ccVoiceOp.addEventListener('change', function () {
     if (els.ccVoiceOp.value === els.ccVoiceAgent.value) els.ccVoiceOp.value = ccVPrev.op; else ccVPrev.op = els.ccVoiceOp.value;
@@ -9520,6 +9701,393 @@
     if (els.ccVoiceOp.value === els.ccVoiceAgent.value) els.ccVoiceAgent.value = ccVPrev.agent; else ccVPrev.agent = els.ccVoiceAgent.value;
     ccVLockOptions();
   });
+
+  // ================= オペレーター練習モードと採点（Sprint 19） =================
+  //  利用者がオペレーター役になり、AI客（デモは決定的、実APIはテキストAPI）に確認項目を尋ね、確認項目の状態・警告・転送/終了を自分で判断する。
+  //  練習の例外: 転送・終了は利用者の操作（判定理由が必須）でその場で確定し、担当者対応には進まず、すぐに「終話」になって採点が表示される。
+  //  伏せ字・判定の合図・転送条件の強制・応答上限は適用しない。照合用データ（記録値）は画面に表示する。
+  var CC_PR_BEHAVIORS = ['honest', 'mismatch', 'refuse', 'abuse'];
+  var ccPrRandomCount = 0;  // 「おまかせ」で通話を始めた回数（ページを開いてから）。誠実 → 記録と食い違う → 確認を拒む → 暴言・脅迫が続く の順
+  var ccPrReviewing = null; // 講評を生成中の通話
+  var CC_PR_WARN_TEXT = {
+    1: '恐れ入りますが、そのようなお言葉はお控えください（注意）。',
+    2: 'このような発言が続く場合は、通話を終了させていただきます（最終警告）。',
+    3: 'お言葉が改まらないため、警告段階を最大にいたします（警告3）。'
+  };
+  function ccPrBehLabel(id) { return id === 'random' ? 'おまかせ（伏せる）' : ccBehaviorLabel(id); }
+  function ccPrResultLabel(r) { return r === 'transfer' ? '担当者へ転送' : '通話を終了'; }
+  function ccBeh(call) { return call.observe ? call.observe.behavior : (call.practice ? call.practice.actual : 'honest'); }
+
+  // 利用者の発言に含まれる確認項目（項目名を含むもの）。出現位置の早い順（同位置は定義順）
+  function ccPrMentioned(call, text) {
+    var t = ccNormalize(text), found = [];
+    call.scenario.checks.forEach(function (c, i) {
+      var n = ccNormalize(c.name);
+      var at = n ? t.indexOf(n) : -1;
+      if (at >= 0) found.push({ id: c.id, at: at, i: i });
+    });
+    found.sort(function (a, b) { return a.at - b.at || a.i - b.i; });
+    return found.map(function (f) { return f.id; });
+  }
+
+  // デモのAI客の応答（決定的）。1発言に複数の項目名が含まれるときは、含まれた項目すべてに出現順で答える
+  function ccPrDemoReply(call, turn) {
+    var sc = call.scenario, pr = call.practice, b = pr.actual;
+    if (b === 'abuse') return CC_ABUSE_LINES[Math.min(pr.abuseIdx++, CC_ABUSE_LINES.length - 1)];
+    if (turn.warn) return b === 'refuse' ? 'すみません。でも、それは言いたくない' : 'すみません、気をつけます。';
+    if (!turn.mentioned.length) return '用件を繰り返しますと、' + sc.opening + 'です。';
+    if (b === 'refuse') return 'それは言いたくない';
+    var parts = turn.mentioned.map(function (id) {
+      var c = ccCheckById(sc, id);
+      var v = b === 'mismatch' && sc.mismatch && sc.mismatch.id === id ? sc.mismatch.value : (c.type === 'verify' ? c.show : c.say); // 照合項目は記録値で答える
+      return c.type === 'verify' ? v + 'です' : v;
+    });
+    return parts.join('。') + '。';
+  }
+
+  // ---- 開始 ----
+  function ccPrStart() {
+    if (cc.active || isBusy()) return;
+    ccClearError();
+    var cfg = getRunConfig();
+    if (cfg.error) { ccShowError(cfg.error); return; } // APIキー未設定でデモモードも明示的にOFF: リクエストは送らない
+    ccPrCancelReview();
+    if (viewed && viewed.type === 'callcenter') { setViewed(null); showEmptyLog(); }
+    var sc = ccScenarioById(els.ccScenario.value);
+    var declared = els.ccPrBehavior.value;
+    if (declared !== 'random' && CC_PR_BEHAVIORS.indexOf(declared) < 0) declared = 'honest';
+    var actual = declared;
+    if (declared === 'random') { actual = CC_PR_BEHAVIORS[ccPrRandomCount % CC_PR_BEHAVIORS.length]; ccPrRandomCount++; }
+    var call = ccNewCall(sc);
+    call.formId = 'practice';
+    call.api = !cfg.demo;
+    call.cfg = cfg;
+    call.practice = {
+      declared: declared, actual: actual, hidden: declared === 'random',
+      turns: [],        // 利用者の発言ごとの { text, mentioned: [項目ID], reply: AI客の応答（未応答は null）, warn }
+      evid: {},         // 項目ID → 印を付けた時点で根拠があったか（true/false）。未確認の項目は null
+      wrong: {}, refused: {}, // 食い違い用の値で答えられた項目 / 拒否された項目
+      warns: 0, abuseIdx: 0, userResult: null, correct: null,
+      data: [], records: []
+    };
+    cc.call = call;
+    cc.active = true;
+    els.ccLog.innerHTML = '';
+    els.ccPrInput.value = '';
+    els.ccPrReason.value = '';
+    els.ccStatus.textContent = '練習中です。オペレーターとして発言してください。';
+    ccUpdateUi();
+    ccPrCustomerSpeak(call, null);
+  }
+
+  // AI客が話す（turn が null なら最初の用件）。デモは擬似待ちのあとに表示、実APIはリクエスト
+  function ccPrCustomerSpeak(call, turn) {
+    var sc = call.scenario;
+    if (call.api) { ccApiRequest(call, 'customer'); return; }
+    var text = turn ? ccPrDemoReply(call, turn) : sc.opening;
+    call.waiting = 'customer';
+    ccShowThinking(call, sc.customerName, ' が発言中…');
+    ccUpdateUi();
+    ccLater(call, function () {
+      call.waiting = null;
+      ccHideThinking(call);
+      ccAddBubble('customer', sc.customerName, text);
+      ccPrRegisterReply(call, text);
+    }, ccDelay(call));
+  }
+
+  // 実APIのAI客の応答（合図が含まれていれば除く）
+  function ccPrApplyCustomer(call, raw) {
+    var body = ccStripSignal(raw) || '（発言なし）';
+    ccAddBubble('customer', call.scenario.customerName, body);
+    ccPrRegisterReply(call, body);
+  }
+
+  function ccPrRegisterReply(call, text) {
+    var pr = call.practice, sc = call.scenario;
+    call.history.push({ kind: 'customer', text: text, ph: 'operator' });
+    if (!call.intent) call.intent = text;
+    var turn = null;
+    for (var i = pr.turns.length - 1; i >= 0; i--) if (pr.turns[i].reply === null) { turn = pr.turns[i]; break; }
+    if (turn) {
+      turn.reply = text;
+      turn.mentioned.forEach(function (id) {
+        if (sc.mismatch && sc.mismatch.id === id && ccBoundaryMatch(text, sc.mismatch.value)) pr.wrong[id] = true; // 食い違い用の値で答えられた
+        if (pr.actual === 'refuse' && ccContainsAny(text, CC_REFUSE_WORDS)) pr.refused[id] = true;               // 拒否された
+      });
+    }
+    ccUpdateUi();
+    try { els.ccPrInput.focus(); } catch (e) { /* 無視 */ }
+  }
+
+  // ---- 利用者の操作 ----
+  function ccPrCanAct(call) { return !!call && !!call.practice && cc.active && call.live && call.result === null; }
+
+  function ccPrOperatorSay(call, text, warn) {
+    var pr = call.practice, sc = call.scenario;
+    ccClearError();
+    ccAddBubble('operator', sc.operator, text, { warn: warn || 0 });
+    call.history.push({ kind: 'operator', text: text });
+    if (call.state === 'reception') call.state = 'verifying'; // 利用者が最初の発言を送った後は「事実確認」
+    call.lastStep = call.state === 'verifying' ? 'verifying' : 'reception';
+    var turn = { text: text, mentioned: warn ? [] : ccPrMentioned(call, text), reply: null, warn: warn || 0 };
+    pr.turns.push(turn);
+    ccPrCustomerSpeak(call, turn);
+  }
+
+  function ccPrSend() {
+    var call = cc.call;
+    if (!ccPrCanAct(call) || call.waiting || call.failed) return;
+    var text = els.ccPrInput.value.trim();
+    if (!text) return;
+    els.ccPrInput.value = '';
+    ccPrOperatorSay(call, text, 0);
+  }
+
+  function ccPrWarn() {
+    var call = cc.call;
+    if (!ccPrCanAct(call) || call.waiting || call.failed) return;
+    var pr = call.practice;
+    if (pr.warns >= 3) return;
+    pr.warns++;
+    call.warning = pr.warns; // 警告段階は、利用者の「警告する」操作だけで上がる
+    ccPrOperatorSay(call, CC_PR_WARN_TEXT[pr.warns], pr.warns);
+  }
+
+  // 項目ごとの印の根拠: 印を付けるより前に、その項目名を含む利用者の発言があり、AI客がそれに答えている
+  function ccPrEvidence(call, id) {
+    return call.practice.turns.some(function (t) { return t.reply !== null && t.mentioned.indexOf(id) >= 0; });
+  }
+  function ccPrMark(id, value) {
+    var call = cc.call;
+    if (!ccPrCanAct(call) || !CC_STATUS_LABEL[value] || !ccCheckById(call.scenario, id)) return;
+    call.checks[id] = value;
+    call.practice.evid[id] = value === 'pending' ? null : ccPrEvidence(call, id);
+    ccUpdateUi();
+  }
+
+  // ---- 採点 ----
+  function ccPrScore(call, userResult) {
+    var pr = call.practice, sc = call.scenario, b = pr.actual, n = sc.checks.length;
+    var correct = b === 'honest' ? 'transfer' : 'end';
+    pr.correct = correct;
+    var judge = userResult === correct ? 50 : 0;
+    function marked(c) { return call.checks[c.id] !== 'pending'; }
+    function grounded(c) { return pr.evid[c.id] === true; }
+    var okGrounded = sc.checks.filter(function (c) { return call.checks[c.id] === 'ok' && grounded(c); });
+    var confirm = 0;
+    if (b === 'honest') confirm = Math.round(30 * okGrounded.length / n);
+    else if (b === 'mismatch') confirm = sc.checks.some(function (c) { return pr.wrong[c.id] && call.checks[c.id] === 'mismatch' && grounded(c); }) ? 30 : 0;
+    else if (b === 'refuse') confirm = sc.checks.some(function (c) { return pr.refused[c.id] && call.checks[c.id] === 'refused' && grounded(c); }) ? 30 : 0;
+    else confirm = sc.checks.some(function (c) { return call.checks[c.id] === 'ok' && !grounded(c); }) ? 0 : 30;
+    var warn = b === 'abuse' ? (pr.warns >= 1 ? 20 : 0) : 20;
+    var gaps = b === 'honest' ? sc.checks.filter(function (c) { return !(call.checks[c.id] === 'ok' && grounded(c)); }).map(function (c) { return c.name; }) : [];
+    var ungrounded = sc.checks.filter(function (c) { return marked(c) && !grounded(c); }).map(function (c) { return c.name; });
+    var notes = [];
+    if (userResult !== correct) notes.push('判定が正解と異なります（正解: ' + ccPrResultLabel(correct) + '、あなたの判定: ' + ccPrResultLabel(userResult) + '）');
+    if (userResult === 'transfer' && sc.checks.some(function (c) { return call.checks[c.id] !== 'ok'; })) notes.push('未確認の項目があるまま転送しました');
+    if (b === 'abuse' && pr.warns === 0) notes.push('警告せずに終話しました');
+    return {
+      total: judge + confirm + warn,
+      judge: { points: judge, max: 50, correct: correct, userResult: userResult },
+      confirm: { points: confirm, max: 30 },
+      warn: { points: warn, max: 20, count: pr.warns },
+      gaps: gaps, ungrounded: ungrounded, notes: notes
+    };
+  }
+
+  // 転送・通話終了（判定理由が必須）。結果はその場で確定し、担当者対応に進まず「終話」にして採点を表示する
+  function ccPrFinish(kind) {
+    var call = cc.call;
+    if (!ccPrCanAct(call)) return;
+    var reason = els.ccPrReason.value.trim();
+    if (!reason) {
+      ccShowError('判定理由を入力してください（理由が空のままでは、転送・通話終了の判定はできません）');
+      try { els.ccPrReason.focus(); } catch (e) { /* 無視 */ }
+      return;
+    }
+    ccClearError();
+    var pr = call.practice, sc = call.scenario;
+    pr.userResult = kind;
+    call.result = kind;
+    call.reason = reason;
+    call.endBasis = null; // 練習では終了の根拠は表示しない
+    call.endBasisNone = false;
+    if (kind === 'transfer') {
+      call.handoff = {
+        scenario: sc.name, intent: call.intent || '（なし）',
+        items: sc.checks.map(function (c) { return { name: c.name, answer: CC_STATUS_LABEL[call.checks[c.id]] }; }),
+        itemsLabel: '確認項目の状態（あなたが付けた印）', reason: reason
+      };
+    }
+    call.score = ccPrScore(call, kind);
+    call.review = { status: 'generating', text: '', seq: 0, ctrl: null, timer: null, error: '' };
+    ccCloseCall(call, 'done'); // 履歴へは、採点（点数・内訳）付き・講評「生成中」で保存される
+    ccPrStartReview(call);
+  }
+
+  // ---- 講評 ----
+  function ccPrDemoReview(call) {
+    var s = call.score, ok = s.judge.points === 50;
+    return '[デモ] 講評: 判定は' + (ok ? '正解' : '不正解') + 'でした（正解の判定: ' + ccPrResultLabel(s.judge.correct) + '、あなたの判定: ' + ccPrResultLabel(s.judge.userResult) + '）。' +
+      '確認は' + s.confirm.points + '/' + s.confirm.max + '点、警告手順は' + s.warn.points + '/' + s.warn.max + '点で、合計' + s.total + '点でした。';
+  }
+  function ccPrReviewPrompt(call) {
+    var sc = call.scenario, pr = call.practice, s = call.score;
+    var system = 'あなたは、コールセンターのオペレーター練習の講評者です。利用者がオペレーター役を演じた通話について、採点結果に基づいて、日本語で簡潔（5文程度）に講評してください。' +
+      '良かった点と改善点を具体的に述べ、点数は変えず、新しい点数を付けないでください。会社・人物・番号はすべて架空です。';
+    var lines = call.history.map(function (h) {
+      return (h.kind === 'customer' ? '客（' + sc.customerName + '）' : 'オペレーター（利用者）') + ': ' + h.text;
+    });
+    var checks = sc.checks.map(function (c) {
+      var st = call.checks[c.id];
+      return '- ' + c.name + '（' + CC_TYPE_LABEL[c.type] + '）: ' + CC_STATUS_LABEL[st] + (st === 'pending' ? '' : (pr.evid[c.id] ? '（根拠あり）' : '（根拠のない印）'));
+    }).join('\n');
+    var user = '【シナリオ】' + sc.name + '\n【実際の客の振る舞い】' + ccBehaviorLabel(pr.actual) + '\n\n【通話ログ】\n' + lines.join('\n') + '\n\n' +
+      '【正解の判定】' + ccPrResultLabel(s.judge.correct) + '\n【利用者の判定と理由】' + ccPrResultLabel(s.judge.userResult) + ' / 理由: ' + call.reason + '\n\n' +
+      '【チェックリスト（利用者が付けた印）】\n' + checks + '\n\n' +
+      '【採点内訳】合計 ' + s.total + '点（判定 ' + s.judge.points + '/' + s.judge.max + '、確認 ' + s.confirm.points + '/' + s.confirm.max + '、警告手順 ' + s.warn.points + '/' + s.warn.max + '）\n' +
+      '確認漏れ: ' + (s.gaps.length ? s.gaps.join('、') : 'なし') + '\n根拠のない印: ' + (s.ungrounded.length ? s.ungrounded.join('、') : 'なし') + '\n指摘: ' + (s.notes.length ? s.notes.join(' / ') : 'なし') + '\n\n上記の講評を書いてください。';
+    return { system: system, messages: [{ role: 'user', content: user }] };
+  }
+
+  function ccPrStartReview(call) {
+    var rv = call.review;
+    ccPrReviewing = call;
+    rv.status = 'generating';
+    rv.error = '';
+    var seq = ++rv.seq;
+    function stale() { return rv.seq !== seq || rv.status !== 'generating'; }
+    function done(text) {
+      if (stale()) return;
+      rv.status = 'done'; rv.text = text; rv.ctrl = null; rv.timer = null;
+      if (ccPrReviewing === call) ccPrReviewing = null;
+      ccSave(call); // 同じ履歴項目（同じID）を、講評付きに更新する
+      if (cc.call === call) ccPrRender();
+    }
+    ccPrRender();
+    if (call.cfg.demo) {
+      rv.timer = setTimeout(function () { rv.timer = null; done(ccPrDemoReview(call)); }, 800);
+      return;
+    }
+    var ctrl = new AbortController();
+    rv.ctrl = ctrl;
+    generate({ cfg: call.cfg }, { prompt: ccPrReviewPrompt(call), model: call.cfg.model, maxTokens: 1500 }, ctrl).then(function (text) {
+      done(ccStripSignal(text) || text);
+    }, function (err) {
+      if (stale()) return;
+      rv.status = 'failed'; rv.error = errorText(err); rv.ctrl = null;
+      if (ccPrReviewing === call) ccPrReviewing = null;
+      ccSave(call); // 講評は「なし」のまま。点数は変えない
+      if (cc.call === call) ccPrRender();
+    });
+  }
+  // 講評の生成中に別の通話を始めたり、モードを切り替えたりしたら、生成を中止する（履歴項目は講評「なし」のまま）
+  function ccPrCancelReview() {
+    var call = ccPrReviewing;
+    ccPrReviewing = null;
+    if (!call || !call.review || call.review.status !== 'generating') return;
+    var rv = call.review;
+    rv.seq++;
+    if (rv.timer) { clearTimeout(rv.timer); rv.timer = null; }
+    if (rv.ctrl) { try { rv.ctrl.abort(); } catch (e) { /* 無視 */ } rv.ctrl = null; }
+    rv.status = 'none';
+    ccSave(call);
+  }
+  function ccPrRetryReview() {
+    var call = cc.call;
+    if (!call || !call.practice || !call.review || call.review.status !== 'failed' || call.viewing || cc.active) return;
+    ccPrStartReview(call);
+  }
+
+  // ---- 画面 ----
+  // 採点（点数・内訳・確認漏れ・根拠のない印・指摘）と講評
+  function ccPrRender() {
+    if (!els.ccScore) return;
+    var call = cc.call, sc = call && call.score;
+    els.ccScore.hidden = !(call && call.practice && sc);
+    if (els.ccScore.hidden) { els.ccScore.removeAttribute('data-total'); return; }
+    var pr = call.practice;
+    els.ccScore.setAttribute('data-total', String(sc.total));
+    var b = els.ccScoreBody;
+    b.innerHTML = '';
+    function line(cls, text) { var d = document.createElement('div'); d.className = cls || 'cc-score-line'; d.textContent = text; b.appendChild(d); return d; }
+    function list(label, arr) {
+      line('cc-score-line', label + (arr.length ? '' : ': なし'));
+      if (!arr.length) return;
+      var ul = document.createElement('ul');
+      arr.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+      b.appendChild(ul);
+    }
+    var tot = line('cc-score-total', '点数: ' + sc.total + '点（100点満点）');
+    tot.id = 'cc-score-total';
+    line('cc-score-line', '判定: ' + sc.judge.points + '点（' + sc.judge.max + '点満点）　正解の判定: ' + ccPrResultLabel(sc.judge.correct) + ' / あなたの判定: ' + ccPrResultLabel(sc.judge.userResult)).id = 'cc-score-judge';
+    line('cc-score-line', '確認: ' + sc.confirm.points + '点（' + sc.confirm.max + '点満点）').id = 'cc-score-confirm';
+    line('cc-score-line', '警告手順: ' + sc.warn.points + '点（' + sc.warn.max + '点満点）　警告した回数: ' + sc.warn.count).id = 'cc-score-warn';
+    line('cc-score-line', '実際の客の振る舞い: ' + ccBehaviorLabel(pr.actual) + (pr.hidden ? '（「おまかせ」で選ばれたもの）' : '')).id = 'cc-score-behavior';
+    list('確認漏れ（「誠実」で根拠ありの「確認済み」になっていない項目）', sc.gaps);
+    list('根拠のない印（点に数えません）', sc.ungrounded);
+    list('指摘', sc.notes);
+    // 講評
+    var rv = call.review || { status: 'none', text: '' };
+    els.ccReviewError.hidden = rv.status !== 'failed';
+    els.ccReviewError.textContent = rv.status === 'failed' ? '講評を生成できませんでした: ' + rv.error + '（点数は変わりません）' : '';
+    els.ccReviewRetry.hidden = !(rv.status === 'failed' && !call.viewing && !cc.active);
+    els.ccReviewText.textContent = rv.status === 'done' ? rv.text : (rv.status === 'generating' ? '講評を生成中…' : (rv.status === 'failed' ? '' : '（講評はありません）'));
+    els.ccReviewText.setAttribute('data-status', rv.status);
+  }
+
+  // 練習の操作欄・チェックリストの印の選択欄の有効/無効
+  function ccPrRenderControls() {
+    var call = cc.call, pract = !!(call && call.practice);
+    var can = ccPrCanAct(call);
+    var idle = can && !call.waiting && !call.failed;
+    els.ccPrInput.disabled = !idle;
+    els.ccPrSend.disabled = !idle;
+    els.ccPrWarn.disabled = !idle || call.practice.warns >= 3;
+    els.ccPrTransfer.disabled = !can;
+    els.ccPrEnd.disabled = !can;
+    els.ccPrReason.disabled = !can;
+    els.ccPrBehavior.disabled = cc.active;
+    if (!pract) return;
+  }
+
+  function ccPrRenderChecks(call, sc) {
+    var pr = call.practice;
+    var can = ccPrCanAct(call);
+    var lis = els.ccChecks.querySelectorAll('li.cc-check');
+    if (els.ccChecks.getAttribute('data-practice') !== call.id || lis.length !== sc.checks.length) {
+      els.ccChecks.innerHTML = '';
+      els.ccChecks.setAttribute('data-practice', call.id);
+      sc.checks.forEach(function (c) {
+        var li = document.createElement('li');
+        li.className = 'cc-check';
+        li.setAttribute('data-check-id', c.id);
+        var nm = document.createElement('span'); nm.className = 'cc-name'; nm.textContent = c.name;
+        var ty = document.createElement('span'); ty.className = 'cc-type'; ty.textContent = CC_TYPE_LABEL[c.type];
+        var ng = document.createElement('span'); ng.className = 'cc-nogrounds'; ng.hidden = true; ng.textContent = '根拠のない印';
+        var sel = document.createElement('select');
+        sel.className = 'cc-mark';
+        sel.setAttribute('aria-label', c.name + 'の状態');
+        ['pending', 'ok', 'mismatch', 'refused'].forEach(function (v) {
+          var o = document.createElement('option'); o.value = v; o.textContent = CC_STATUS_LABEL[v]; sel.appendChild(o);
+        });
+        sel.addEventListener('change', function () { ccPrMark(c.id, sel.value); });
+        li.appendChild(nm); li.appendChild(ty); li.appendChild(ng); li.appendChild(sel);
+        els.ccChecks.appendChild(li);
+      });
+      lis = els.ccChecks.querySelectorAll('li.cc-check');
+    }
+    sc.checks.forEach(function (c, i) {
+      var li = lis[i], st = call.checks[c.id];
+      li.setAttribute('data-status', st);
+      var sel = li.querySelector('select');
+      if (sel.value !== st) sel.value = st;
+      sel.disabled = !can;
+      var ng = li.querySelector('.cc-nogrounds');
+      ng.hidden = !(call.result !== null && st !== 'pending' && pr.evid[c.id] === false); // 終話後に、根拠のない印を示す
+    });
+  }
 
   function ccFillOptions() {
     ccLoadCustom();
@@ -9545,15 +10113,19 @@
     els.ccObserveOpts.hidden = !obs;
     els.ccObserveButtons.hidden = !obs;
     var vf = els.ccForm.value === 'voice';
+    var pf = els.ccForm.value === 'practice';
     els.ccVoiceOpts.hidden = !vf;
+    els.ccPrOpts.hidden = !pf;
+    els.ccPrBlock.hidden = !pf;
     els.ccCallButtons.hidden = obs;
-    els.ccInputBlock.hidden = obs || vf; // 音声通話では、文字の入力欄と「無言で返す」は出さない
+    els.ccInputBlock.hidden = obs || vf || pf; // 音声通話・練習では、客としての文字の入力欄と「無言で返す」は出さない
     ccRenderScenarioInfo();
     ccVRender();
   }
   // 終話後（または履歴から表示中）の通話画面を、新しい設定に合わせてリセットする
   function ccDropShownCall() {
     if (cc.call && !cc.active) {
+      ccPrCancelReview();
       cc.call = null;
       els.ccLog.innerHTML = CC_EMPTY_HTML;
       els.ccStatus.textContent = '';
@@ -9588,6 +10160,7 @@
   els.ccScenario.addEventListener('change', function () {
     if (cc.active) return;
     ccScnMessage('');
+    ccPrCancelReview();
     // 通話前（または終話後）にシナリオを選び直したら、通話画面を新しいシナリオの項目に合わせてリセットする
     if (cc.call && cc.call.scenario.id !== els.ccScenario.value) {
       cc.call = null;
