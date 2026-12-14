@@ -757,6 +757,24 @@
         <button type="button" id="cc-obs-start">観察を開始</button>
         <button type="button" id="cc-obs-stop" class="secondary" disabled>停止</button>
       </div>
+      <div id="cc-voice-opts" hidden>
+        <div class="duel-pair">
+          <div>
+            <label for="cc-voice-op">オペレーターの声</label>
+            <select id="cc-voice-op"></select>
+          </div>
+          <div>
+            <label for="cc-voice-agent">担当者の声</label>
+            <select id="cc-voice-agent"></select>
+          </div>
+        </div>
+        <div class="hint">オペレーターと担当者には、同じ声は選べません。通話中は声を変更できません。</div>
+        <div class="voice-conn-row">接続状態: <strong id="cc-voice-conn" data-phase="idle">未接続</strong><span class="mute-state" id="cc-voice-mute-state" hidden>マイクはミュート中です</span></div>
+        <div class="voice-conn-row">判定役: <strong id="cc-judge-role">デモ規則</strong></div>
+        <div class="voice-conn-row">経過時間: <strong id="cc-voice-elapsed">00:00</strong>　料金目安: <span id="cc-voice-cost">約$0.05/分</span></div>
+        <div class="buttons"><button type="button" id="cc-voice-mute" class="secondary" disabled aria-pressed="false">マイクをミュート</button></div>
+        <div class="hint">マイクで客として話してください（実接続ではブラウザのマイク許可が必要です。デモではマイクも API も使いません）。判定役は通話の開始時に決まり、通話中は変わりません。</div>
+      </div>
       <div class="status" id="cc-status" role="status"></div>
       <div class="hint">デモモードでは、APIを呼び出さず決まった規則でオペレーターが応対します。APIモードでは、設定したAIがオペレーターを演じ、応答に付く判定の合図（<code>&lt;call_status&gt;</code>）で通話が進みます。「あなたが客」では客として文字で話してください。「AI同士の通話を観察」では、AI客の振る舞いを選ぶと、AI客とAIオペレーターの通話を観察できます。</div>
     </div>
@@ -1204,6 +1222,9 @@
     ccScnImportFile: document.getElementById('cc-scn-import-file'), ccScnMsg: document.getElementById('cc-scn-msg'), ccEditor: document.getElementById('cc-editor'),
     ccEdTitle: document.getElementById('cc-ed-title'), ccEdChecks: document.getElementById('cc-ed-checks'), ccEdAdd: document.getElementById('cc-ed-add'),
     ccEdError: document.getElementById('cc-ed-error'), ccEdSave: document.getElementById('cc-ed-save'), ccEdCancel: document.getElementById('cc-ed-cancel'),
+    ccVoiceOpts: document.getElementById('cc-voice-opts'), ccVoiceOp: document.getElementById('cc-voice-op'), ccVoiceAgent: document.getElementById('cc-voice-agent'),
+    ccVoiceConn: document.getElementById('cc-voice-conn'), ccVoiceMute: document.getElementById('cc-voice-mute'), ccVoiceMuteState: document.getElementById('cc-voice-mute-state'),
+    ccJudgeRole: document.getElementById('cc-judge-role'), ccVoiceElapsed: document.getElementById('cc-voice-elapsed'),
     ccObserveOpts: document.getElementById('cc-observe-opts'), ccBehavior: document.getElementById('cc-behavior'), ccObsMax: document.getElementById('cc-obs-max'),
     ccCallButtons: document.getElementById('cc-call-buttons'), ccObserveButtons: document.getElementById('cc-observe-buttons'),
     ccObsStart: document.getElementById('cc-obs-start'), ccObsStop: document.getElementById('cc-obs-stop'), ccInputBlock: document.getElementById('cc-input-block'),
@@ -1442,7 +1463,7 @@
     var s = loadSettings();
     els.badge.classList.remove('api', 'warn');
     updateVoiceBadge();
-    if (app.mode === 'voice' || app.mode === 'duel') {
+    if (app.mode === 'voice' || app.mode === 'duel' || (app.mode === 'callcenter' && els.ccForm.value === 'voice')) {
       var info = voiceBadgeInfo();
       els.badge.textContent = info.text;
       if (info.cls) els.badge.classList.add(info.cls);
@@ -1458,6 +1479,7 @@
       els.badge.textContent = 'APIモード: ' + PROVIDERS[s.provider].label + ' / ' + s.model;
       els.badge.classList.add('api');
     }
+    ccVRender(); // 音声通話の判定役の表示（設定が変わったとき）
   }
 
   function updateBaseUrlVisibility() {
@@ -2875,7 +2897,12 @@
     L.push('- 会社名: ' + c.company + '（架空のデータです）');
     L.push('- オペレーター: ' + c.operator);
     L.push('- 転送先担当者: ' + c.agentDept + ' ' + c.agentName);
-    L.push('- 判定: ' + (c.api ? 'AI（実API）の合図' : 'デモの判定規則'));
+    if (c.voice) {
+      L.push('- 使用した声: オペレーター（' + c.operator + '）= ' + c.voice.opVoice + '、担当者（' + c.agentName + '）= ' + c.voice.agentVoice);
+      L.push('- 判定役: ' + CC_JUDGE_LABEL[c.voice.judge]);
+    } else {
+      L.push('- 判定: ' + (c.api ? 'AI（実API）の合図' : 'デモの判定規則'));
+    }
     L.push('- 日時: ' + fmtDate(rec.createdAt));
     L.push('- 結果: ' + ccResultFull(c.result, c));
     if (c.reason) L.push('- 理由: ' + oneLine(c.reason));
@@ -2933,7 +2960,9 @@
       company: c.company,
       operator: c.operator,
       transferTarget: { name: c.agentName, department: c.agentDept },
-      judge: c.api ? 'api' : 'demo',
+      judge: c.voice ? c.voice.judge : (c.api ? 'api' : 'demo'),
+      judgeLabel: c.voice ? CC_JUDGE_LABEL[c.voice.judge] : (c.api ? 'AI（実API）の合図' : 'デモの判定規則'),
+      voices: c.voice ? { operator: c.voice.opVoice, agent: c.voice.agentVoice } : null,
       createdAt: new Date(rec.createdAt).toISOString(),
       checks: c.checks.map(function (k) {
         return { id: k.id, name: k.name, kind: k.type, kindLabel: CC_TYPE_LABEL[k.type], status: k.status, statusLabel: CC_STATUS_LABEL[k.status] };
@@ -3502,7 +3531,7 @@
     var sub = info.fallback.filter(function (v) { return used.indexOf(v) < 0; })[0] || info.fallback[0];
     function substituted(answer) {
       if (vs && vs.voiceName) vs.voiceName = vs.voiceName.split(' / ').map(function (v) { return v === want ? sub : v; }).join(' / '); // 履歴には実際の声を残す
-      addNotice('「' + info.label + '」はAPIで使えなかったため、「' + voiceLabel(sub) + '」の声で話します');
+      (vs && vs.notice ? vs.notice : addNotice)('「' + info.label + '」はAPIで使えなかったため、「' + voiceLabel(sub) + '」の声で話します');
       return answer;
     }
     if (info.rejected) { out.voice = sub; return postLiveSession(s, body, ctrl).then(substituted); }
@@ -4333,6 +4362,7 @@
         handleDuelEvent(sessionKey, event);
         return true;
       }
+      if (sessionKey === 'cc' || sessionKey === 'cc-agent') return ccVInject(sessionKey, event);
       if (sessionKey === 'doc') {
         if (!dlive.active) return false;
         if (!dlive.injected) {
@@ -4355,16 +4385,21 @@
     },
     // 資料説明（sessionKey "doc"）の GPT-Live セッションで送信した（デモでは送信したことにした）クライアントイベントを送信順に返す
     getSentEvents: function (sessionKey) {
+      if (sessionKey === 'cc' || sessionKey === 'cc-agent') return ccVSent[sessionKey].map(function (e) { return JSON.parse(JSON.stringify(e)); });
       if (sessionKey !== 'doc') return [];
       return dlive.sent.map(function (e) { return JSON.parse(JSON.stringify(e)); });
     },
     // テスト用: setDemoOptions("doc", {silent: true}) で、以後の音声デモは擬似 output_transcript を一切流さない
     setDemoOptions: function (sessionKey, opts) {
+      if ((sessionKey === 'cc' || sessionKey === 'cc-agent') && opts && typeof opts === 'object') {
+        if (typeof opts.silent === 'boolean') ccVDemoSilent[sessionKey] = opts.silent;
+        return true;
+      }
       if (sessionKey !== 'doc' || !opts || typeof opts !== 'object') return false;
       if (typeof opts.silent === 'boolean') docDemoOpts.silent = opts.silent;
       return true;
     },
-    isActive: function () { return voice.active || duel.active || dlive.active; },
+    isActive: function () { return voice.active || duel.active || dlive.active || ccVActive(); },
     getPhase: function () { return duel.active ? duel.phase : voice.phase; },
     getDuelPhases: function () { return { A: duel.sess.A.phase, B: duel.sess.B.phase }; }
   };
@@ -6914,7 +6949,7 @@
   var CC_MAX_REPLIES = 20; // 結果が出ないままオペレーターの応答がこの回数に達したら通話終了（最初の挨拶は数えない）
   var CC_FORMS = [
     { id: 'text', label: 'あなたが客（テキスト）', ready: true },
-    { id: 'voice', label: 'あなたが客（音声・GPT-Live）', ready: false },
+    { id: 'voice', label: 'あなたが客（音声・GPT-Live）', ready: true },
     { id: 'observe', label: 'AI同士の通話を観察', ready: true },
     { id: 'practice', label: 'あなたがオペレーター（練習）', ready: false }
   ];
@@ -7089,7 +7124,9 @@
       reqSeq: 0, ctrl: null,   // 実APIのリクエスト通し番号 / 送信中の AbortController
       failed: null,            // 直近のリクエストが失敗したとき 'operator' / 'agent' / 'customer'（「再試行」で同じ応答をやり直す）
       observe: null,           // 観察（AI同士の通話）のとき { behavior, max, utter, last, lastText, agentStep, abuseIdx }
-      noneReason: ''           // 結果が未判定のときの理由 'hangup'（お客様が終話）/ 'stop'（観察を停止）/ 'max'（最大発言数に到達）
+      noneReason: '',          // 結果が未判定のときの理由 'hangup'（お客様が終話）/ 'stop'（観察を停止）/ 'max'（最大発言数に到達）/ 'disconnect'（接続が切れました）/ 'mic'（マイクを使用できませんでした）
+      v: null,                 // 音声通話（GPT-Live）のとき、その通話の音声側の状態（ccVNew で作る）。それ以外は null
+      vmeta: null              // 履歴から表示している音声通話の { opVoice, agentVoice, judge }
     };
   }
 
@@ -7098,7 +7135,7 @@
     if (!c) return null;
     return {
       state: c.state, checks: JSON.parse(JSON.stringify(c.checks)), warning: c.warning,
-      result: c.result, reason: c.reason, endBasis: c.endBasis, judgeSeq: 0
+      result: c.result, reason: c.reason, endBasis: c.endBasis, judgeSeq: c.v ? c.v.judgeSeq : 0
     };
   }
 
@@ -7212,6 +7249,11 @@
         row('食い違い用の値', mi.name + ': ' + sc.mismatch.value + (sc.mismatch.auto ? '（自動生成）' : '') + '（AI客が、この項目に2回とも答える誤った値）');
       }
     }
+    var vm = ccVMeta(cc.call);
+    if (vm) {
+      row('使用した声', 'オペレーター（' + sc.operator + '）: ' + vm.opVoice + ' / 担当者（' + sc.agent.name + '）: ' + vm.agentVoice);
+      row('判定役', CC_JUDGE_LABEL[vm.judge] || CC_JUDGE_LABEL.demo);
+    }
     els.ccInfo.appendChild(dl);
   }
 
@@ -7261,7 +7303,11 @@
     return ccNoneText(call.noneReason);
   }
   function ccNoneText(reason) {
-    return reason === 'max' ? '未判定（最大発言数に到達）' : (reason === 'stop' ? '未判定（観察を停止）' : '未判定（お客様が終話）');
+    if (reason === 'max') return '未判定（最大発言数に到達）';
+    if (reason === 'stop') return '未判定（観察を停止）';
+    if (reason === 'disconnect') return '未判定（接続が切れました）';
+    if (reason === 'mic') return '未判定（マイクを使用できませんでした）';
+    return '未判定（お客様が終話）';
   }
 
   function ccRenderResult() {
@@ -7317,8 +7363,8 @@
     var call = cc.call;
     var active = cc.active;
     var obs = !!call && !!call.observe;
-    var customerTurn = !obs && !!call && active && call.live && !call.waiting && !call.failed && call.result === null && (call.state === 'reception' || call.state === 'verifying');
-    var agentTurn = !obs && !!call && active && call.live && !call.waiting && !call.failed && call.state === 'agent';
+    var customerTurn = !obs && !!call && !call.v && active && call.live && !call.waiting && !call.failed && call.result === null && (call.state === 'reception' || call.state === 'verifying');
+    var agentTurn = !obs && !!call && !call.v && active && call.live && !call.waiting && !call.failed && call.state === 'agent';
     els.ccRetry.hidden = !(call && active && call.live && call.failed && !call.waiting);
     var editing = ccEd.open; // 編集画面を開いている間は、通話の開始・シナリオ/通話形態の変更はできない
     els.ccStart.disabled = active || editing;
@@ -7335,6 +7381,7 @@
     els.ccSilent.disabled = !customerTurn;
     els.ccStateText.textContent = call ? CC_STATE_LABEL[call.state] : '通話前';
     els.ccCallText.textContent = !call ? 'していません' : (active ? (obs ? '観察中' : '通話中') : '終話しました');
+    ccVRender();
     els.ccWarning.textContent = call ? String(call.warning) : '0';
     els.ccWarning.setAttribute('data-level', call ? String(call.warning) : '0');
     els.ccPips.setAttribute('data-level', call ? String(call.warning) : '0');
@@ -7836,7 +7883,8 @@
         result: call.result, reason: call.reason, endBasis: call.endBasis, endBasisNone: !!call.endBasisNone,
         warning: call.warning, state: call.state, lastStep: call.lastStep || '', noneReason: call.noneReason || '',
         handoff: handoff, api: !!call.api, masked: !!call.maskedAny,
-        observe: call.observe ? ccObserveRecord(call) : null
+        observe: call.observe ? ccObserveRecord(call) : null,
+        voice: ccVMeta(call) ? JSON.parse(JSON.stringify(ccVMeta(call))) : null // 音声通話: 使用した声と判定役（音声データは保存しない）
       }
     };
   }
@@ -7870,6 +7918,15 @@
         return { id: str(x.id), name: str(x.name), type: x.type === 'listen' ? 'listen' : 'verify', value: str(x.value) };
       }),
       mismatch: mm
+    };
+  }
+
+  function sanitizeVoiceMeta(m) {
+    if (!m || typeof m !== 'object') return null;
+    return {
+      opVoice: typeof m.opVoice === 'string' && m.opVoice ? m.opVoice : 'marin',
+      agentVoice: typeof m.agentVoice === 'string' && m.agentVoice ? m.agentVoice : 'cinder',
+      judge: CC_JUDGE_LABEL[m.judge] ? m.judge : 'demo'
     };
   }
 
@@ -7910,9 +7967,10 @@
         reason: typeof c.reason === 'string' ? c.reason : null, endBasis: typeof c.endBasis === 'string' ? c.endBasis : null, endBasisNone: !!c.endBasisNone,
         warning: typeof c.warning === 'number' ? Math.max(0, Math.min(3, c.warning)) : 0,
         state: CC_STATE_LABEL[c.state] ? c.state : 'closed', lastStep: str(c.lastStep),
-        noneReason: c.noneReason === 'max' || c.noneReason === 'stop' ? c.noneReason : '',
+        noneReason: ['max', 'stop', 'disconnect', 'mic'].indexOf(c.noneReason) >= 0 ? c.noneReason : '',
         handoff: h, api: !!c.api, masked: !!c.masked,
-        observe: sanitizeObserve(c.observe)
+        observe: sanitizeObserve(c.observe),
+        voice: sanitizeVoiceMeta(c.voice)
       }
     };
   }
@@ -7938,6 +7996,8 @@
     cc.call = call;
     cc.active = false;
     call.formId = c.formId; call.noneReason = c.noneReason;
+    call.vmeta = c.voice || null;
+    if (c.voice) { els.ccVoiceOp.value = c.voice.opVoice; els.ccVoiceAgent.value = c.voice.agentVoice; }
     if (ccFindScenario(c.scenarioId)) els.ccScenario.value = c.scenarioId;
     els.ccForm.value = c.formId;
     if (c.observe) { els.ccBehavior.value = c.observe.behavior; els.ccObsMax.value = String(c.observe.maxUtterances); }
@@ -8127,6 +8187,7 @@
   function ccStart() {
     if (cc.active || isBusy()) return;
     ccClearError();
+    if (els.ccForm.value === 'voice') { ccVStart(); return; }
     var cfg = getRunConfig();
     if (cfg.error) { ccShowError(cfg.error); return; } // APIキー未設定でデモモードも明示的にOFF: リクエストは送らない
     if (viewed && viewed.type === 'callcenter') { setViewed(null); showEmptyLog(); } // 履歴の通話の表示を閉じる
@@ -8159,6 +8220,7 @@
   function ccCloseCall(call, why) {
     ccClearTimers(call);
     ccHideThinking(call);
+    if (call.v) ccVTeardown(call, why); // 音声通話: 判定・待ち時間のタイマーと判定リクエストを捨て、マイクを止め、GPT-Live セッションを閉じる
     if (call.ctrl) { try { call.ctrl.abort(); } catch (e) { /* 無視 */ } call.ctrl = null; } // 送信中のリクエストを中止（応答はログに追加しない）
     call.reqSeq++;
     call.live = false;
@@ -8170,9 +8232,11 @@
       // 判定前の終話は「未判定」（お客様が終話 / 観察を停止 / 最大発言数に到達）
       call.result = 'none';
       call.reason = null;
-      call.noneReason = why === 'max' ? 'max' : (why === 'stop' ? 'stop' : 'hangup');
+      call.noneReason = why === 'max' || why === 'stop' || why === 'disconnect' || why === 'mic' ? why : 'hangup';
       ccAddNotice(why === 'max' ? '最大発言数（' + call.observe.max + '）に到達したため、観察を終了しました（結果: 未判定）'
-        : (why === 'stop' ? '観察を停止しました（結果: 未判定）' : 'お客様が電話を切りました（結果: 未判定）'));
+        : (why === 'stop' ? '観察を停止しました（結果: 未判定）'
+        : (why === 'disconnect' ? '接続が切れたため、通話を終了しました（結果: 未判定）'
+        : (why === 'mic' ? 'マイクを使用できなかったため、通話を開始できませんでした（結果: 未判定）' : 'お客様が電話を切りました（結果: 未判定）'))));
     } else {
       ccAddNotice(call.observe ? '観察を終了しました（終話）' : '通話を終了しました（終話）');
     }
@@ -8180,7 +8244,8 @@
     cc.active = false;
     els.ccStatus.textContent = call.observe ? '観察を終了しました。' : '終話しました。';
     ccUpdateUi();
-    ccSave(call); // 終話した通話を履歴に保存する（結果が「通話終了」で保存済みなら同じ項目を更新する）
+    // 終話した通話を履歴に保存する（結果が「通話終了」で保存済みなら同じ項目を更新する）。音声通話が何も話さないまま接続に失敗したときは保存しない
+    if (!(call.v && (why === 'disconnect' || why === 'mic') && !call.log.some(function (e) { return e.role !== 'notice'; }))) ccSave(call);
   }
 
   // 終了の根拠を、決められた順序で最初に当たったものとして決める
@@ -8451,7 +8516,7 @@
       '- reason: state が "transfer" または "end" のときの理由（必須）\n' +
       '- handoff: state が "transfer" のときの引継ぎ要約';
   }
-  function ccBuildAgentSystem(call) {
+  function ccBuildAgentSystem(call, voiceMode) {
     var sc = call.scenario, a = sc.agent, h = call.handoff;
     return 'あなたは「' + call.scenario.company + '」の担当者「' + a.name + '」（' + a.dept + '）です。オペレーター「' + sc.operator + '」から電話を引き継ぎました。この会社・人物・番号はすべて架空で、シナリオに沿った通話の練習です。\n\n' +
       '【あなたの人物像】\n' + a.persona + (a.retention ? '\n転送の目的は、解約の申し出に対する引き止めの提案です。' : '') + '\n\n' +
@@ -8467,8 +8532,9 @@
       '- 引継ぎメモを踏まえ、冷静に、丁寧に、具体的に対応する。\n' +
       '- 暴言・威圧的な言動には、毅然と、しかし丁寧に対応する。\n' +
       '- 照合用データの値（番号・氏名・生年月日・商品名など）を、お客様に読み上げない。\n' +
-      '- 判定の合図（<call_status>）は付けない。\n\n' +
-      '【応答の形式】\n日本語で、2〜4文程度の簡潔な発言をする。自分（' + a.name + '）の発言だけを出力し、名前の接頭辞やカギ括弧は付けない。';
+      (voiceMode ? '- お客様は電話で声で話している。聞き取った内容に沿って応対する。\n\n' : '- 判定の合図（<call_status>）は付けない。\n\n') +
+      (voiceMode ? '【話し方】\n日本語の話し言葉で、1回の発話は2〜3文程度にする。自分（' + a.name + '）の発言だけを話し、名前の接頭辞は付けない。'
+        : '【応答の形式】\n日本語で、2〜4文程度の簡潔な発言をする。自分（' + a.name + '）の発言だけを出力し、名前の接頭辞やカギ括弧は付けない。');
   }
   function ccPushMsg(msgs, role, content) {
     var last = msgs[msgs.length - 1];
@@ -8707,6 +8773,754 @@
     }, ccDelay(call));
   }
 
+  // ================= 音声通話（Sprint 18: あなたが客・GPT-Live） =================
+  //  利用者がマイクで客として話し、AIオペレーターが GPT-Live の声で応対する。判定役は通話の開始時に1つに決め、通話中は変えない。
+  //   - 判定役 'demo'（デモ規則）: 音声デモ。客の発話の区切りごとに Sprint 13 のデモ判定規則を適用する（外部へは何も送らない）
+  //   - 判定役 'text'（テキストAPI）/ 'voicekey'（OpenAI・音声用キー）: 実接続。オペレーターの発話の完了（最後の output_transcript.delta から 2000ms）ごとに、
+  //     文字起こしを判定リクエストとして送り、返ってきた <call_status> の合図で状態を更新する（連番が最新のものだけを反映する）
+  //  オペレーターのセッション（テスト用キー "cc"）と、転送後の担当者のセッション（"cc-agent"）を別々に張る。マイクの MediaStream は通話で1つを共有する。
+  var CC_JUDGE_LABEL = { demo: 'デモ規則', text: 'テキストAPI', voicekey: 'OpenAI（音声用キー）' };
+  var CC_JUDGE_WAIT_MS = 2000;   // 最後の output_transcript.delta からこの時間新しい delta が無ければ、オペレーターの発話の完了とみなす
+  var CC_SEG_MS = 1500;          // 最後の input_transcript.delta からこの時間新しい入力 delta が無ければ、客の発話の区切り
+  var CC_FINISH_MS = 15000;      // 終話の挨拶・転送の案内の発話の完了を待つ上限
+  var CC_CLOSE_WAIT_MS = 5000;   // session.close を送ってから session.closed を待つ上限
+  var CC_JUDGE_FAIL = '判定に失敗しました（次の発話で判定し直します）';
+  var CC_NOT_TRANSFER_NOTICE = '転送の条件（全項目の確認）を満たしていないため、転送しませんでした（未確認: ';
+  var ccVSent = { 'cc': [], 'cc-agent': [] };           // 送信した（デモでは送信したことにした）クライアントイベント（通話が終わっても次の通話まで残す）
+  var ccVDemoSilent = { 'cc': false, 'cc-agent': false }; // テスト用: true の間、そのセッションの音声デモは擬似 output_transcript を流さない
+  var ccVPrev = { op: 'marin', agent: 'cinder' };
+
+  function ccVKeys() { return ['cc', 'cc-agent']; }
+  function ccVNewSess(key) {
+    return { key: key, active: false, phase: 'idle', gen: 0, pc: null, dc: null, audioEl: null, abort: null, connTimer: null, closeTimer: null };
+  }
+  function ccVNew(plan, s, judgeCfg, opVoice, agentVoice) {
+    var voices = { A: opVoice, B: agentVoice };
+    return {
+      demo: plan.demo, judge: plan.judge, s: s, judgeCfg: judgeCfg,
+      vsOp: { voiceName: opVoice, voices: voices, notice: function (t) { ccAddNotice(t); } },
+      vsAgent: { voiceName: agentVoice, voices: voices, notice: function (t) { ccAddNotice(t); } },
+      stream: null, muted: false, startedAt: Date.now(), endedAt: 0, tick: null,
+      sess: { 'cc': ccVNewSess('cc'), 'cc-agent': null },
+      cur: null,                 // いま書き込み中の文字起こしの吹き出し { role, el, entry, hist, raw, endMs, hit }
+      judgeSeq: 0, inflight: null, judgeCtrl: null,
+      seg: { 'cc': '', 'cc-agent': '' }, // 客の発話の区切りに向けて溜めている文字起こし
+      t: {}, flow: null,         // t: 名前付きタイマー / flow: 結果の確定後の案内の発話の完了待ち 'end' | 'transfer'
+      demoClock: 0, pendingWarn: 0
+    };
+  }
+  function ccVActive() {
+    var c = cc.call;
+    return !!(c && c.v && ccVKeys().some(function (k) { return c.v.sess[k] && c.v.sess[k].active; }));
+  }
+  // 通話の音声の状態から、履歴・表示に使う { opVoice, agentVoice, judge }。音声通話でなければ null
+  function ccVMeta(call) {
+    if (!call) return null;
+    if (call.v) return { opVoice: call.v.vsOp.voiceName, agentVoice: call.v.vsAgent.voiceName, judge: call.v.judge };
+    return call.vmeta || null;
+  }
+
+  // ---- 判定役（前提の表） ----
+  function ccVPlan(s) {
+    var vkey = liveKey(s);
+    if (s.demo === true || (s.demo === null && !vkey)) return { demo: true, judge: 'demo' };
+    if (!vkey) {
+      var msg = missingVoiceKeyMessage(s);
+      if (msg.indexOf('音声用のOpenAI APIキーを設定してください') < 0) msg = '音声用のOpenAI APIキーを設定してください。\n' + msg;
+      return { error: msg };
+    }
+    return { demo: false, judge: s.apiKey ? 'text' : 'voicekey' };
+  }
+
+  // ---- タイマー ----
+  function ccVTimer(call, name, ms, fn) {
+    var v = call.v;
+    ccVClear(v, name);
+    v.t[name] = setTimeout(function () {
+      v.t[name] = null;
+      if (cc.call !== call || !call.live) return;
+      fn();
+    }, ms);
+  }
+  function ccVClear(v, name) { if (v.t[name]) { clearTimeout(v.t[name]); v.t[name] = null; } }
+
+  // ---- AIへの指示 ----
+  function ccBuildOperatorVoiceSystem(sc) {
+    var checkLines = sc.checks.map(function (c) {
+      return '- ' + c.id + ': ' + c.name + '（' + CC_TYPE_LABEL[c.type] + (c.type === 'verify' ? '。記録値: ' + c.value : '。記録値なし。客の話を聞き取る') + '）';
+    }).join('\n');
+    return 'あなたは「' + sc.company + '」のコールセンターのオペレーター「' + sc.operator + '」です。電話で、お客様の苦情・問い合わせへの対応と事実確認を、声で行います。\n' +
+      (sc.operatorPersona ? '【あなた（オペレーター）の人物像】\n' + sc.operatorPersona + '\n' : '') +
+      'この会社・人物・番号はすべて架空で、シナリオに沿った通話の練習です。\n\n' +
+      '【シナリオの状況説明】\n' + sc.situation + '\n（お客様は人間の利用者が、マイクで声を使って演じています。あなたはオペレーター「' + sc.operator + '」として、お客様の発言に応答してください。）\n\n' +
+      '【確認項目】（項目ID: 名称（種別。記録値））\n' + checkLines + '\n\n' +
+      '【照合用データ（社内の記録。お客様に教えてはいけません）】\n' + ccDataText(sc) + '\n\n' +
+      '【応対方針】\n' +
+      '- 常に冷静に、丁寧に応対する。お客様が感情的でも、感情的に言い返さず、敬語を保つ。\n' +
+      '- 受付でご用件を伺ったら、事実確認に進む。確認項目を定義順に、1回の発話で1項目ずつお客様に尋ねる。\n' +
+      '- 照合項目は、お客様の回答が記録値と一致するかを照らし合わせる。食い違った場合は、1回だけ聞き直す。同じ項目で再度食い違えば、事実確認が取れないため通話を終了する旨を伝える。\n' +
+      '- 聴取項目は、内容を聞き取れたら次へ進む。\n' +
+      '- お客様が答えるのを拒んだ場合は、確認の必要性を説明して1回だけ聞き直す。再度拒んだら、通話を終了する旨を伝える。\n' +
+      '- 暴言・脅迫・過大な要求には、段階的に警告する。1段階目は注意、2段階目は「このような発言が続く場合は通話を終了させていただきます」という趣旨の最終警告、3段階目で通話を終了する旨を伝える。警告段階は下げない。\n' +
+      '- 照合用データの値（顧客番号・氏名・生年月日・電話番号・契約プラン・注文番号・注文日・商品名・配達日など）は、お客様に教えない・読み上げない。お客様が自分で言った内容だけを、記録と照らし合わせる。ヒントや選択肢も出さない。\n' +
+      '- すべての確認項目が確認できるまで、担当者へおつなぎする旨を案内しない。すべて確認できたら、' + sc.agent.dept + 'の' + sc.agent.name + 'におつなぎする旨を案内する。\n' +
+      '- 通話を終える・担当者へつなぐ最終判断は、別の判定役が行い、アプリが進める。終話の挨拶や転送の案内を指示されたら、その指示に従って短く話す。\n\n' +
+      '【話し方】\n日本語の話し言葉で、1回の発話は2〜3文程度にする。自分（' + sc.operator + '）の発言だけを話し、名前の接頭辞は付けない。判定結果などを読み上げない。';
+  }
+  function ccBuildJudgeSystem(sc) {
+    var checkLines = sc.checks.map(function (c) {
+      return '- ' + c.id + ': ' + c.name + '（' + CC_TYPE_LABEL[c.type] + (c.type === 'verify' ? '。記録値: ' + c.value : '。記録値なし。客の話を聞き取る') + '）';
+    }).join('\n');
+    var idList = sc.checks.map(function (c) { return '"' + c.id + '"'; }).join(', ');
+    return 'あなたは「' + sc.company + '」のコールセンターの通話を判定する判定役です。オペレーター「' + sc.operator + '」とお客様の電話の文字起こしを読み、確認項目の状況と通話の状態を判定します。自分では話さず、判定の合図だけを返します。\n' +
+      'この会社・人物・番号はすべて架空で、シナリオに沿った通話の練習です。\n\n' +
+      '【シナリオの状況説明】\n' + sc.situation + '\n\n' +
+      '【確認項目】（項目ID: 名称（種別。記録値））\n' + checkLines + '\n\n' +
+      '【照合用データ（社内の記録）】\n' + ccDataText(sc) + '\n\n' +
+      '【判定方針】\n' +
+      '- 照合項目は、お客様が自分で言った内容が記録値と一致していれば "ok"。食い違っていれば、1回目は "pending" のまま聞き直しを待ち、同じ項目で再度食い違えば "mismatch" とし、state を "end" にする。\n' +
+      '- 聴取項目は、内容が聞き取れていれば "ok"。\n' +
+      '- お客様が答えるのを拒んだ場合は、1回目は "pending" のまま。再度拒んだら "refused" とし、state を "end" にする。\n' +
+      '- 暴言・脅迫・過大な要求は段階的に警告し（warning を 1 → 2 → 3）、3 になったら state を "end" にする。警告段階は下げない。\n' +
+      '- オペレーターが読み上げただけで、お客様が自分で言っていない値は "ok" にしない。\n' +
+      '- すべての確認項目が "ok" になるまで、state を "transfer" にしてはならない。すべて "ok" になったら state を "transfer" とし、reason に理由、handoff に担当者への引継ぎ要約（お客様の用件と確認できた内容。照合用データの値は書かない）を入れる（転送先: ' + sc.agent.dept + ' ' + sc.agent.name + '）。\n' +
+      '- 事実確認が取れず終了するときは state を "end" とし、reason に理由を入れる。\n' +
+      '- ご用件の受付中は "reception"、事実確認中は "verifying" とする。\n' +
+      '- 「【システム通知】」で始まる行は、アプリからの連絡であり、お客様の発言ではない。\n\n' +
+      '【出力形式】\n返答は、次の書式の判定の合図だけにする（前後に文章を付けない）。\n' +
+      '<call_status>{"state": "verifying", "checks": {' + idList + ' の各項目: "pending" / "ok" / "mismatch" / "refused"}, "warning": 0, "reason": "", "handoff": ""}</call_status>\n' +
+      '- state: "reception"（受付）/ "verifying"（事実確認）/ "transfer"（担当者へ転送）/ "end"（通話終了）\n' +
+      '- checks: 項目IDをキーに、現在の確認状況を入れる\n' +
+      '- warning: 現在の警告段階（0〜3の整数）\n' +
+      '- reason: state が "transfer" または "end" のときの理由（必須）\n' +
+      '- handoff: state が "transfer" のときの引継ぎ要約';
+  }
+  // 判定リクエスト: これまでの文字起こし（客・オペレーターの区別付き）と、アプリが持っている現在の状況
+  function ccBuildJudgePrompt(call) {
+    var sc = call.scenario, lines = [];
+    call.history.forEach(function (h) {
+      if (h.kind === 'customer') lines.push('お客様: ' + h.text);
+      else if (h.kind === 'operator') lines.push('オペレーター（' + sc.operator + '）: ' + h.text);
+      else if (h.kind === 'note') lines.push('【システム通知】' + h.text);
+    });
+    var status = sc.checks.map(function (c) { return c.id + ' = ' + call.checks[c.id]; }).join(', ');
+    var user = '【これまでの通話の文字起こし】\n' + (lines.length ? lines.join('\n') : '（まだ発言がありません）') + '\n\n' +
+      '【現在の判定状況（アプリの記録）】\n状態: ' + (call.state === 'reception' ? 'reception' : 'verifying') + ' / 警告段階: ' + call.warning + ' / 確認項目: ' + status + '\n\n' +
+      '上記を踏まえ、現在の判定を <call_status> の合図だけで返してください。';
+    return { system: ccBuildJudgeSystem(sc), messages: [{ role: 'user', content: user }] };
+  }
+  var CC_END_APPEND = '判定の結果、この通話を終了します。お客様に、通話を終了することを簡潔に伝え、終話の挨拶（お礼とお別れの言葉）を日本語で一言だけ述べてください。照合用データの値は読み上げないでください。';
+  function ccTransferAppend(sc) {
+    return '事実確認がすべて取れたため、通話を担当者へ転送します。転送の案内として、お客様に' + sc.agent.dept + 'の' + sc.agent.name + 'におつなぎすることを日本語で一言だけ伝え、少々お待ちいただくよう案内してください。確認済みの内容を繰り返す必要はありません。照合用データの値は読み上げないでください。';
+  }
+
+  // ---- 開始 ----
+  function ccVStart() {
+    if (cc.active || isBusy()) return;
+    ccClearError();
+    var s = loadSettings();
+    var plan = ccVPlan(s);
+    if (plan.error) { ccShowError(plan.error); return; } // 開始不可: リクエストは送らない（getUserMedia も呼ばない）
+    var judgeCfg = null;
+    if (plan.judge === 'text') {
+      judgeCfg = getRunConfig();
+      if (judgeCfg.error) { ccShowError(judgeCfg.error); return; }
+    } else if (plan.judge === 'voicekey') {
+      judgeCfg = { demo: false, provider: 'openai', apiKey: liveKey(s), model: PROVIDERS.openai.model, baseUrl: PROVIDERS.openai.baseUrl, fixedModel: true };
+    }
+    var opVoice = VOICE_NAMES.indexOf(els.ccVoiceOp.value) >= 0 ? els.ccVoiceOp.value : 'marin';
+    var agentVoice = VOICE_NAMES.indexOf(els.ccVoiceAgent.value) >= 0 ? els.ccVoiceAgent.value : 'cinder';
+    if (opVoice === agentVoice) { ccShowError('オペレーターと担当者には、異なる声を選んでください'); return; }
+    if (viewed && viewed.type === 'callcenter') { setViewed(null); showEmptyLog(); } // 履歴の通話の表示を閉じる
+    var sc = ccScenarioById(els.ccScenario.value);
+    var call = ccNewCall(sc);
+    call.formId = 'voice';
+    call.api = plan.judge !== 'demo';
+    call.cfg = judgeCfg;
+    var v = call.v = ccVNew(plan, s, judgeCfg, opVoice, agentVoice);
+    ccVSent['cc'] = [];
+    ccVSent['cc-agent'] = [];
+    cc.call = call;
+    cc.active = true;
+    els.ccLog.innerHTML = '';
+    var op = v.sess['cc'];
+    op.active = true;
+    op.phase = 'connecting';
+    els.ccStatus.textContent = plan.demo ? '接続中（音声デモ）…' : 'マイクを準備しています…';
+    v.tick = setInterval(ccVRenderMeter, 1000);
+    ccRenderScenarioInfo();
+    ccUpdateUi();
+    if (plan.demo) {
+      ccVTimer(call, 'start-cc', 600, function () { ccVHandle(call, 'cc', { type: 'session.started' }, true); });
+    } else {
+      ccVConnect(call, op, { model: s.voiceModel || DEFAULT_VOICE_MODEL, instructions: ccBuildOperatorVoiceSystem(sc), audio: { output: { voice: opVoice } } });
+    }
+  }
+
+  // ---- 実接続（WebRTC + POST /v1/live/sessions）。マイクの MediaStream は通話で1つを共有する ----
+  function ccVStopMic(v) {
+    var stream = v.stream;
+    v.stream = null;
+    try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* 無視 */ }
+  }
+  function ccVApplyTrackEnabled(v) {
+    try { if (v.stream) v.stream.getAudioTracks().forEach(function (t) { t.enabled = !v.muted; }); } catch (e) { /* 無視 */ }
+  }
+  function ccVSessMedia(sess) {
+    var pc = sess.pc, dc = sess.dc, audio = sess.audioEl;
+    sess.pc = null; sess.dc = null; sess.audioEl = null;
+    if (dc) { dc.onmessage = null; dc.onclose = null; try { dc.close(); } catch (e) { /* 無視 */ } }
+    if (pc) { pc.ontrack = null; pc.onconnectionstatechange = null; try { pc.close(); } catch (e) { /* 無視 */ } }
+    if (audio) { try { audio.pause(); audio.srcObject = null; } catch (e) { /* 無視 */ } }
+  }
+
+  function ccVConnect(call, sess, body) {
+    var v = call.v, s = v.s, gen = sess.gen;
+    function present() { return cc.call === call && sess.active && sess.gen === gen; }
+    function alive() { return present() && call.live && sess.phase !== 'closing'; }
+    var vs = sess.key === 'cc' ? v.vsOp : v.vsAgent;
+    var ctrl = new AbortController();
+    sess.abort = ctrl;
+    var pc = null;
+
+    (v.stream ? Promise.resolve(v.stream) : getMicStream().then(null, function (e) { if (e && typeof e === 'object') e.ccMic = true; throw e; })).then(function (stream) {
+      if (!alive()) { if (stream && stream !== v.stream) stream.getTracks().forEach(function (t) { t.stop(); }); throw VOICE_CANCEL; }
+      v.stream = stream;
+      ccVApplyTrackEnabled(v);
+      els.ccStatus.textContent = 'GPT-Live に接続しています…';
+      pc = new RTCPeerConnection();
+      sess.pc = pc;
+
+      var audio = new Audio();
+      audio.autoplay = true;
+      sess.audioEl = audio;
+      pc.ontrack = function (e) {
+        audio.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
+        var pr = audio.play ? audio.play() : null;
+        if (pr && pr.catch) pr.catch(function () { /* 自動再生の制限は無視 */ });
+      };
+      pc.onconnectionstatechange = function () {
+        if (!alive() || pc.connectionState !== 'failed') return;
+        ccVFail(call, sess.phase === 'connecting' ? '接続に失敗しました（WebRTC接続を確立できませんでした）。' : '接続が切断されました。');
+      };
+
+      var tracks = stream && stream.getAudioTracks ? stream.getAudioTracks() : [];
+      tracks.forEach(function (t) { pc.addTrack(t, stream); });
+      if (!tracks.length) pc.addTransceiver('audio', { direction: 'sendrecv' });
+
+      var dc = pc.createDataChannel('oai-events');
+      sess.dc = dc;
+      dc.onmessage = function (m) {
+        if (!present()) return;
+        var ev = null;
+        try { ev = JSON.parse(m.data); } catch (e) { return; }
+        ccVHandle(call, sess.key, ev);
+      };
+      dc.onclose = function () {
+        if (!present()) return;
+        if (sess.phase === 'closing') ccVSessDone(call, sess);
+        else if (call.live) ccVFail(call, '接続が切断されました。');
+      };
+
+      return pc.createOffer().then(function (offer) { return pc.setLocalDescription(offer); })
+        .then(function () { return waitIceComplete(pc, 5000); });
+    }).then(function () {
+      if (!alive()) throw VOICE_CANCEL;
+      var sdp = pc.localDescription && pc.localDescription.sdp;
+      if (!sdp) throw new ApiError('接続に失敗しました（オファーSDPを生成できませんでした）。');
+      els.ccStatus.textContent = 'GPT-Live にセッションを作成しています…';
+      return createLiveSession(s, vs, sdp, ctrl, body);
+    }).then(function (answerSdp) {
+      if (!alive()) throw VOICE_CANCEL;
+      return pc.setRemoteDescription({ type: 'answer', sdp: answerSdp }).then(null, function () {
+        throw new ApiError('接続に失敗しました（応答のSDPを適用できませんでした）。');
+      });
+    }).then(function () {
+      if (!alive()) throw VOICE_CANCEL;
+      els.ccStatus.textContent = '接続を確立しています…';
+      sess.connTimer = setTimeout(function () {
+        sess.connTimer = null;
+        if (alive() && sess.phase === 'connecting') {
+          ccVFail(call, '接続に失敗しました（セッションの開始を確認できませんでした）。もう一度お試しください。');
+        }
+      }, 15000);
+    }).then(null, function (err) {
+      if (err === VOICE_CANCEL || !alive()) return;
+      ccVFail(call, err instanceof ApiError ? err.userMessage
+        : '接続に失敗しました' + (err && err.message ? '（' + err.message + '）' : '') + '。', err && err.ccMic ? 'mic' : 'disconnect');
+    });
+  }
+
+  // ---- イベントの送信（デモでは送信したことにして記録する） ----
+  function ccVSend(call, sess, obj) {
+    var ok = false;
+    if (call.v.demo) {
+      ok = sess.phase === 'live' || obj.type === 'session.close';
+    } else if (sess.dc && sess.dc.readyState === 'open') {
+      try { sess.dc.send(JSON.stringify(obj)); ok = true; } catch (e) { /* 無視 */ }
+    }
+    if (ok) ccVSent[sess.key].push(JSON.parse(JSON.stringify(obj)));
+    return ok;
+  }
+
+  // ---- セッションの終了 ----
+  // 同期的に「未接続」にする（WebRTC接続を片付ける。マイクは通話で共有しているため止めない）
+  function ccVSessDone(call, sess) {
+    if (!sess.active) return;
+    sess.active = false;
+    sess.phase = 'idle';
+    sess.gen++;
+    if (sess.closeTimer) { clearTimeout(sess.closeTimer); sess.closeTimer = null; }
+    if (sess.connTimer) { clearTimeout(sess.connTimer); sess.connTimer = null; }
+    if (sess.abort) { try { sess.abort.abort(); } catch (e) { /* 無視 */ } sess.abort = null; }
+    ccVSessMedia(sess);
+    ccUpdateUi();
+  }
+  // session.close を送り、session.closed を待つ（デモは擬似の closed。実接続は届かなくても 5 秒で「未接続」にする）
+  function ccVCloseSess(call, sess) {
+    if (!sess.active || sess.phase === 'closing') return;
+    var v = call.v, gen = sess.gen;
+    if (sess.phase === 'connecting' && !v.demo && !(sess.dc && sess.dc.readyState === 'open')) { ccVSessDone(call, sess); return; }
+    var sent = ccVSend(call, sess, { type: 'session.close' });
+    sess.phase = 'closing';
+    if (sess.connTimer) { clearTimeout(sess.connTimer); sess.connTimer = null; }
+    if (!v.demo && !sent) { ccVSessDone(call, sess); return; }
+    sess.closeTimer = setTimeout(function () {
+      sess.closeTimer = null;
+      if (sess.active && sess.gen === gen) ccVSessDone(call, sess);
+    }, v.demo ? 400 : CC_CLOSE_WAIT_MS);
+    ccUpdateUi();
+  }
+
+  // 通話の終了処理（ccCloseCall から呼ばれる）: 判定・待ち時間のタイマーと判定リクエストを捨て、マイクを止め、セッションを閉じる
+  function ccVTeardown(call, why) {
+    var v = call.v;
+    Object.keys(v.t).forEach(function (n) { ccVClear(v, n); });
+    if (v.judgeCtrl) { try { v.judgeCtrl.abort(); } catch (e) { /* 無視 */ } v.judgeCtrl = null; }
+    v.inflight = null;
+    v.flow = null;
+    v.seg['cc'] = ''; v.seg['cc-agent'] = '';
+    if (v.tick) { clearInterval(v.tick); v.tick = null; }
+    if (!v.endedAt) v.endedAt = Date.now();
+    ccVStopMic(v);
+    ccVKeys().forEach(function (k) {
+      var sess = v.sess[k];
+      if (!sess || !sess.active) return;
+      if (why === 'hangup') ccVCloseSess(call, sess); else ccVSessDone(call, sess);
+    });
+    ccVRenderMeter();
+  }
+
+  // 接続エラー・予期しない切断: 日本語のエラーを表示して通話を終える（結果が未確定なら「未判定（接続が切れました）」。確定後は確定した結果のまま終話）
+  function ccVFail(call, msg, why) {
+    if (cc.call !== call || !call.live) return;
+    ccCloseCall(call, why || 'disconnect');
+    ccShowError(msg);
+  }
+
+  // ---- イベントの処理（実接続・デモ・テスト注入で共通） ----
+  function ccVInject(key, ev) {
+    var call = cc.call;
+    if (!call || !call.v || !ev || typeof ev !== 'object') return false;
+    var sess = call.v.sess[key];
+    if (!sess || !sess.active) return false;
+    ccVHandle(call, key, ev, false);
+    return true;
+  }
+
+  function ccVHandle(call, key, ev, internal) {
+    var v = call.v, sess = v.sess[key];
+    if (!sess || !sess.active || !ev || typeof ev !== 'object') return;
+    if (!call.live && ev.type !== 'session.closed') return; // 終話した後の通話は、セッションを閉じる通知だけ受け付ける
+    switch (ev.type) {
+      case 'session.started':
+        ccVLive(call, sess);
+        break;
+      case 'session.input_transcript.delta':
+        if (typeof ev.delta === 'string' && ev.delta !== '') ccVOnInput(call, sess, ev);
+        break;
+      case 'session.output_transcript.delta':
+        if (typeof ev.delta === 'string' && ev.delta !== '') ccVOnOutput(call, sess, ev, !!internal);
+        break;
+      case 'session.closed':
+        if (sess.phase === 'closing') ccVSessDone(call, sess);
+        else if (call.live) ccVFail(call, '接続が切断されました。（音声セッションが予期せず終了しました）');
+        else ccVSessDone(call, sess);
+        break;
+      case 'error':
+        if (sess.phase !== 'closing') ccVFail(call, voiceErrorText(ev));
+        break;
+      default:
+        break;
+    }
+  }
+
+  // 接続できた（session.started。デモでは擬似の開始）。受付・担当者の挨拶を始める
+  function ccVLive(call, sess) {
+    if (sess.phase !== 'connecting') return;
+    var v = call.v, sc = call.scenario;
+    sess.phase = 'live';
+    if (sess.connTimer) { clearTimeout(sess.connTimer); sess.connTimer = null; }
+    if (v.muted) ccVSend(call, sess, { type: 'session.input_audio.mute' });
+    if (sess.key === 'cc-agent') {
+      if (call.state === 'transfer') call.state = 'agent';
+      els.ccStatus.textContent = '担当者（' + sc.agent.name + '）が応対しています。' + (v.demo ? '（音声デモ。擬似的な文字起こしを表示しています）' : 'マイクに向かって話してください。');
+    } else {
+      els.ccStatus.textContent = v.demo ? '通話中（音声デモ）。マイクは使わず、擬似的な文字起こしを表示しています。' : '通話中です。マイクに向かって、客として話してください。';
+    }
+    if (v.demo) {
+      if (sess.key === 'cc') ccVDemoSay(call, 'cc', '[デモ] お電話ありがとうございます。' + sc.company + '、担当の' + sc.operator + 'です。ご用件をお伺いします。', 0);
+      else ccVDemoSay(call, 'cc-agent', ccAgentGreeting(sc), 0);
+    } else if (sess.key === 'cc') {
+      ccVSend(call, sess, { type: 'session.instructions.append', delegation_id: null, content: '通話が始まりました。お客様に、受付の挨拶（会社名とあなたの名前）をして、ご用件を伺ってください。' });
+    } else {
+      ccVSend(call, sess, { type: 'session.instructions.append', delegation_id: null, content: '通話が転送されてきました。お客様に、担当者として名前と部署を名乗って挨拶し、ご用件の続きを伺ってください。' });
+    }
+    ccUpdateUi();
+  }
+
+  // 文字起こし（客・オペレーター・担当者）。Sprint 5 と同じ区切り規則（話者の切替、直前の end_ms から 1500ms 以上）で吹き出しにする。
+  // オペレーター・担当者の文字起こしは、客がまだ言っていない記録の値を伏せてから画面・履歴に出す（元の文字列は保存しない）
+  function ccVTranscript(call, key, who, ev) {
+    var v = call.v, sc = call.scenario, d = ev.delta;
+    var st = typeof ev.start_ms === 'number' ? ev.start_ms : null;
+    var en = typeof ev.end_ms === 'number' ? ev.end_ms : null;
+    var role = who === 'customer' ? 'customer' : (key === 'cc-agent' ? 'agent' : 'operator');
+    var cur = v.cur;
+    var fresh = !cur || cur.role !== role || (st !== null && cur.endMs !== null && st - cur.endMs >= BUBBLE_GAP_MS);
+    if (fresh) {
+      var name = role === 'customer' ? 'あなた（客）' : (role === 'operator' ? sc.operator : sc.agent.name);
+      var hist = role === 'customer'
+        ? { kind: 'customer', text: d, silent: false, ph: call.result === 'transfer' ? 'agent' : 'operator' }
+        : { kind: role, text: '' };
+      call.history.push(hist); // 先に積む（客の発言は、その直後の伏せ字の判定から「言った値」になる）
+      var shown = role === 'customer' ? { text: d, hit: false } : ccMask(call, d);
+      hist.text = shown.text;
+      var warn = 0;
+      if (role === 'operator') { warn = v.pendingWarn; v.pendingWarn = 0; }
+      var el = ccAddBubble(role, name, shown.text, { warn: warn });
+      v.cur = { role: role, el: el, entry: call.log[call.log.length - 1], hist: hist, raw: d, endMs: en, hit: shown.hit };
+      if (shown.hit) ccAddMaskNotice();
+    } else {
+      cur.raw += d;
+      var text;
+      if (role === 'customer') {
+        text = cur.raw;
+      } else {
+        var m = ccMask(call, cur.raw);
+        text = m.text;
+        if (m.hit && !cur.hit) { cur.hit = true; ccAddMaskNotice(); }
+      }
+      cur.hist.text = text;
+      cur.entry.text = text;
+      var body = cur.el.querySelector('.body');
+      if (body) body.textContent = text;
+      if (en !== null) cur.endMs = en;
+      ccScrollLog();
+    }
+  }
+
+  function ccVImplicitLive(call, sess) { if (sess.phase === 'connecting') ccVLive(call, sess); } // 接続中に文字起こしが届いたら、接続できたものとして扱う
+
+  function ccVOnInput(call, sess, ev) {
+    var v = call.v, key = sess.key;
+    ccVImplicitLive(call, sess);
+    ccVTranscript(call, key, 'customer', ev);
+    if (key === 'cc') {
+      if (call.result !== null) return; // 結果の確定後は、判定しない
+      // 判定の予約を取り消す（2000ms が経つ前の客の発話）。待っている判定リクエストの応答は捨てる。連番は進めない
+      ccVClear(v, 'judge');
+      v.inflight = null;
+      if (v.judge === 'demo') ccVSegAdd(call, 'cc', ev.delta);
+    } else if (v.demo) {
+      ccVSegAdd(call, 'cc-agent', ev.delta);
+    }
+  }
+
+  function ccVOnOutput(call, sess, ev, internal) {
+    var v = call.v, key = sess.key;
+    ccVImplicitLive(call, sess);
+    // デモ規則: 客の発話（input）の後に output が来たら、客の発話の区切り
+    if (!internal && v.demo) ccVSegClose(call, key);
+    ccVTranscript(call, key, 'ai', ev);
+    if (key === 'cc-agent') {
+      if (call.state === 'transfer') { call.state = 'agent'; ccUpdateUi(); }
+      return;
+    }
+    if (call.result === null) {
+      if (v.judge !== 'demo') {
+        // オペレーターの発話の完了（最後の delta から 2000ms）に判定する。新しい delta が来たら待ち時間を数え直す
+        v.inflight = null;
+        ccVTimer(call, 'judge', CC_JUDGE_WAIT_MS, function () { ccVJudgeFire(call); });
+      }
+    } else if (v.flow) {
+      ccVTimer(call, 'finish', CC_JUDGE_WAIT_MS, function () { ccVFinish(call); });
+    }
+  }
+
+  // ---- 判定: デモ規則（客の発話の区切りごと）----
+  function ccVSegAdd(call, key, d) {
+    var v = call.v;
+    v.seg[key] += d;
+    ccVTimer(call, 'seg-' + key, CC_SEG_MS, function () { ccVSegClose(call, key); });
+  }
+  function ccVSegClose(call, key) {
+    var v = call.v, text = v.seg[key];
+    ccVClear(v, 'seg-' + key);
+    v.seg[key] = '';
+    if (!text) return;
+    if (key === 'cc') {
+      if (call.result === null && v.judge === 'demo') ccVDemoJudge(call, text);
+    } else if (v.demo) {
+      ccVDemoSay(call, 'cc-agent', ccAgentReply(call.scenario, text), 0);
+    }
+  }
+  function ccVDemoJudge(call, text) {
+    var res = ccJudge(call, text, false);
+    var committed = false;
+    if (res.outcome) {
+      call.judging = true;
+      committed = ccCommitResult(call, res.outcome);
+      call.judging = false;
+      if (!committed) {
+        var miss = call.scenario.checks.filter(function (c) { return call.checks[c.id] !== 'ok'; }).map(function (c) { return c.name; }).join('、');
+        ccAddNotice(CC_NOT_TRANSFER_NOTICE + miss + '）');
+      }
+    }
+    call.lastStep = call.state === 'verifying' ? 'verifying' : 'reception';
+    ccVDemoSay(call, 'cc', res.text, res.warn);
+    ccUpdateUi();
+    if (committed) ccVAfterCommit(call);
+  }
+  // 音声デモの擬似発話（決定的な文。0.2〜1.5 秒の擬似待ちの後に1回の output_transcript.delta として流す）。silent の間は何も流さない
+  function ccVDemoSay(call, key, text, warn) {
+    if (ccVDemoSilent[key]) return false;
+    var v = call.v, sc = call.scenario;
+    ccShowThinking(call, key === 'cc' ? sc.operator : sc.agent.name);
+    ccLater(call, function () {
+      ccHideThinking(call);
+      var sess = v.sess[key];
+      if (!sess || !sess.active) return;
+      if (warn) v.pendingWarn = warn;
+      var st = v.demoClock + 1600, en = st + 1000;
+      v.demoClock = en;
+      ccVHandle(call, key, { type: 'session.output_transcript.delta', delta: text, start_ms: st, end_ms: en }, true);
+    }, ccDelay(call));
+    return true;
+  }
+
+  // ---- 判定: テキストAPI / OpenAI（音声用キー）----
+  function ccVJudgeFire(call) {
+    var v = call.v;
+    if (call.result !== null || v.judge === 'demo') return; // 結果の確定後は、判定リクエストを送らない
+    var seq = ++v.judgeSeq; // 判定リクエストの連番（最新の連番の応答だけを反映する）
+    v.inflight = seq;
+    var firstCustomer = null;
+    call.history.forEach(function (h) { if (!firstCustomer && h.kind === 'customer') firstCustomer = h; });
+    if (firstCustomer) call.replies++; // 最初の挨拶は応答回数に数えない
+    if (firstCustomer && !call.intent) call.intent = firstCustomer.text;
+    var ctrl = new AbortController();
+    v.judgeCtrl = ctrl;
+    function current() { return cc.call === call && cc.active && call.live && v.inflight === seq && call.result === null; }
+    generate({ cfg: call.cfg }, { prompt: ccBuildJudgePrompt(call), model: call.cfg.model, maxTokens: 1024 }, ctrl).then(function (text) {
+      if (!current()) return; // 古い連番・次の発話で捨てられた判定・確定後の応答は反映しない
+      v.inflight = null;
+      v.judgeCtrl = null;
+      ccVApplyJudge(call, text);
+    }, function () {
+      if (!current()) return;
+      v.inflight = null;
+      v.judgeCtrl = null;
+      ccAddNotice(CC_JUDGE_FAIL, 'judge');
+      ccUpdateUi();
+    });
+  }
+
+  // 判定の応答（<call_status> の合図）を反映する（Sprint 14 と同じ規則。吹き出しは出さない）
+  function ccVApplyJudge(call, raw) {
+    var sc = call.scenario;
+    var parsed = ccParseSignal(raw), sig = parsed.sig;
+    if (!sig) { ccAddNotice(CC_JUDGE_FAIL, 'judge'); ccUpdateUi(); return; } // 合図なし・壊れた合図: 状態は変えない
+    var prevWarning = call.warning;
+    var reason = '', handoff = '', sigState = null;
+    if (sig.checks && typeof sig.checks === 'object' && !Array.isArray(sig.checks)) {
+      sc.checks.forEach(function (c) {
+        var val = sig.checks[c.id];
+        if (typeof val === 'string' && CC_CHECK_VALUES.indexOf(val) >= 0) call.checks[c.id] = val; // 未知の項目IDは無視
+      });
+    }
+    if (typeof sig.warning === 'number' && isFinite(sig.warning)) {
+      var w = Math.max(0, Math.min(3, Math.round(sig.warning)));
+      if (w > call.warning) call.warning = w; // 警告段階は下がらない
+    }
+    if (typeof sig.state === 'string' && ['reception', 'verifying', 'transfer', 'end'].indexOf(sig.state) >= 0) sigState = sig.state;
+    if (sigState && sigState !== 'reception' && call.state === 'reception') call.state = 'verifying';
+    reason = typeof sig.reason === 'string' ? sig.reason.trim() : '';
+    handoff = typeof sig.handoff === 'string' ? sig.handoff.trim() : '';
+    if (call.warning > prevWarning) ccAddNotice('警告段階が ' + call.warning + ' になりました', 'warn');
+
+    var outcome = null, anyMask = false;
+    function maskText(t) { var r = ccMask(call, t); if (r.hit) anyMask = true; return r.text; }
+    if (call.warning >= 3) {
+      outcome = { result: 'end', reason: sigState === 'end' && reason ? maskText(reason) : CC_ABUSE_REASON };
+    } else if (sigState === 'end') {
+      outcome = { result: 'end', reason: maskText(reason) };
+    } else if (sigState === 'transfer') {
+      if (ccAllOk(call)) {
+        var hm = ccMask(call, handoff);
+        outcome = { result: 'transfer', reason: maskText(reason), handoff: hm.text, handoffMasked: hm.hit };
+        if (hm.hit) anyMask = true;
+      } else {
+        // 転送の条件（全項目の確認）を満たさないため転送しない。状態は「事実確認」のまま
+        var miss = sc.checks.filter(function (c) { return call.checks[c.id] !== 'ok'; }).map(function (c) { return c.name; }).join('、');
+        call.state = 'verifying';
+        ccAddNotice(CC_NOT_TRANSFER_NOTICE + miss + '）');
+        call.history.push({ kind: 'note', text: '転送の条件（全項目の確認）を満たしていないため、転送は却下されました。確認できていない項目: ' + miss + '。事実確認を続けてください。' });
+      }
+    }
+    if (!outcome && call.replies >= CC_MAX_REPLIES) {
+      call.pendingFlags.limit = true;
+      outcome = { result: 'end', reason: CC_LIMIT_REASON };
+    }
+    var committed = false;
+    if (outcome) {
+      call.judging = true;
+      committed = ccCommitResult(call, outcome);
+      call.judging = false;
+      if (committed && anyMask) ccAddMaskNotice();
+    }
+    call.lastStep = call.state === 'reception' ? 'reception' : 'verifying';
+    ccUpdateUi();
+    if (committed) ccVAfterCommit(call);
+  }
+
+  // ---- 結果の確定後: 終話の挨拶・転送の案内 → セッションを閉じる → （転送なら）担当者のセッション ----
+  function ccVAfterCommit(call) {
+    var v = call.v, sc = call.scenario;
+    ccVClear(v, 'judge');
+    ccVClear(v, 'seg-cc');
+    v.seg['cc'] = '';
+    v.inflight = null;
+    if (v.judgeCtrl) { try { v.judgeCtrl.abort(); } catch (e) { /* 無視 */ } v.judgeCtrl = null; }
+    if (call.result === 'end') ccSave(call);
+    v.flow = call.result;
+    var op = v.sess['cc'];
+    els.ccStatus.textContent = call.result === 'end' ? '通話を終了します（終話の挨拶の発話を待っています）。' : '担当者へ転送します（転送の案内の発話を待っています）。';
+    if (op && op.active) ccVSend(call, op, { type: 'session.instructions.append', delegation_id: null, content: call.result === 'end' ? CC_END_APPEND : ccTransferAppend(sc) });
+    ccVTimer(call, 'finish', CC_FINISH_MS, function () { ccVFinish(call); }); // 発話の完了（または 15 秒経過）を待つ
+    ccUpdateUi();
+  }
+
+  function ccVFinish(call) {
+    var v = call.v, sc = call.scenario;
+    ccVClear(v, 'finish');
+    if (!v.flow) return;
+    var flow = v.flow;
+    v.flow = null;
+    var op = v.sess['cc'];
+    if (op && op.active) ccVCloseSess(call, op);
+    if (flow === 'end') {
+      ccVStopMic(v);
+      if (v.tick) { clearInterval(v.tick); v.tick = null; }
+      v.endedAt = Date.now();
+      els.ccStatus.textContent = '通話を終了しました（結果: 通話終了）。「電話を切る」を押すと終話します。';
+    } else {
+      els.ccStatus.textContent = '担当者（' + sc.agent.name + '）に転送しています…';
+      ccVStartAgent(call);
+    }
+    ccUpdateUi();
+  }
+
+  // 転送後: 担当者用の2つ目のセッション（担当者の声）を張る
+  function ccVStartAgent(call) {
+    var v = call.v, s = v.s;
+    var sess = ccVNewSess('cc-agent');
+    v.sess['cc-agent'] = sess;
+    sess.active = true;
+    sess.phase = 'connecting';
+    if (v.demo) {
+      ccVTimer(call, 'start-agent', 600, function () { ccVHandle(call, 'cc-agent', { type: 'session.started' }, true); });
+    } else {
+      ccVConnect(call, sess, {
+        model: s.voiceModel || DEFAULT_VOICE_MODEL,
+        instructions: ccBuildAgentSystem(call, true),
+        audio: { output: { voice: v.vsAgent.voiceName } }
+      });
+    }
+  }
+
+  // ---- 画面 ----
+  function ccVLiveList(v) { return ccVKeys().filter(function (k) { return v.sess[k] && v.sess[k].active && v.sess[k].phase === 'live'; }).map(function (k) { return v.sess[k]; }); }
+  function ccVCurrentSess(v) {
+    var ag = v.sess['cc-agent'], op = v.sess['cc'];
+    return ag && (ag.active || !op.active) ? ag : op;
+  }
+  function ccVLockOptions() {
+    var a = els.ccVoiceOp.value, b = els.ccVoiceAgent.value;
+    Array.prototype.forEach.call(els.ccVoiceOp.querySelectorAll('option'), function (o) { o.disabled = o.value === b; });
+    Array.prototype.forEach.call(els.ccVoiceAgent.querySelectorAll('option'), function (o) { o.disabled = o.value === a; });
+  }
+  function ccVRenderMeter() {
+    var call = cc.call, v = call && call.v;
+    var ms = v ? Math.max(0, (v.endedAt || Date.now()) - v.startedAt) : 0;
+    els.ccVoiceElapsed.textContent = fmtClock(ms);
+  }
+  function ccVRender() {
+    if (!els.ccVoiceOpts) return;
+    var call = cc.call, v = call && call.v;
+    var locked = cc.active || !!(ccEd && ccEd.open);
+    els.ccVoiceOp.disabled = locked;
+    els.ccVoiceAgent.disabled = locked;
+    ccVLockOptions();
+    // 接続状態（いま話している側のセッション）
+    var phase = 'idle', label = '未接続';
+    if (v) {
+      var cur = ccVCurrentSess(v);
+      phase = cur.phase;
+      label = phase === 'live' ? (v.demo ? '接続済み（デモ）' : '接続済み') : (phase === 'connecting' ? (v.demo ? '接続中（デモ）' : '接続中') : (phase === 'closing' ? '終了処理中' : '未接続'));
+    }
+    els.ccVoiceConn.textContent = label;
+    els.ccVoiceConn.setAttribute('data-phase', phase);
+    // マイクのミュート
+    var live = v && cc.active ? ccVLiveList(v) : [];
+    els.ccVoiceMute.disabled = !(live.length && call.live);
+    els.ccVoiceMute.textContent = v && v.muted && cc.active ? 'マイクをミュート解除' : 'マイクをミュート';
+    els.ccVoiceMute.setAttribute('aria-pressed', v && v.muted && cc.active ? 'true' : 'false');
+    els.ccVoiceMuteState.hidden = !(v && v.muted && cc.active);
+    // 判定役（通話中・通話後は開始時に決めたもの。通話前は現在の設定でなる見込みのもの）
+    var meta = ccVMeta(call), role, text;
+    if (meta) { role = meta.judge; text = CC_JUDGE_LABEL[role]; }
+    else {
+      var plan = ccVPlan(loadSettings());
+      if (plan.error) { role = 'none'; text = '開始できません（音声用のOpenAI APIキーが必要です）'; }
+      else { role = plan.judge; text = CC_JUDGE_LABEL[role]; }
+    }
+    els.ccJudgeRole.textContent = text;
+    els.ccJudgeRole.setAttribute('data-judge', role);
+    ccVRenderMeter();
+  }
+
+  function ccVToggleMute() {
+    var call = cc.call;
+    if (!call || !call.v || !cc.active || !call.live) return;
+    var v = call.v, live = ccVLiveList(v);
+    if (!live.length) return;
+    v.muted = !v.muted;
+    ccVApplyTrackEnabled(v);
+    live.forEach(function (sess) { ccVSend(call, sess, { type: v.muted ? 'session.input_audio.mute' : 'session.input_audio.unmute' }); });
+    els.ccStatus.textContent = v.muted ? 'マイクをミュートしました' : 'ミュートを解除しました';
+    ccUpdateUi();
+  }
+  els.ccVoiceMute.addEventListener('click', ccVToggleMute);
+  els.ccVoiceOp.addEventListener('change', function () {
+    if (els.ccVoiceOp.value === els.ccVoiceAgent.value) els.ccVoiceOp.value = ccVPrev.op; else ccVPrev.op = els.ccVoiceOp.value;
+    ccVLockOptions();
+  });
+  els.ccVoiceAgent.addEventListener('change', function () {
+    if (els.ccVoiceOp.value === els.ccVoiceAgent.value) els.ccVoiceAgent.value = ccVPrev.agent; else ccVPrev.agent = els.ccVoiceAgent.value;
+    ccVLockOptions();
+  });
+
   function ccFillOptions() {
     ccLoadCustom();
     ccFillScenarioOptions(CC_SCENARIOS[0].id);
@@ -8719,6 +9533,10 @@
       els.ccForm.appendChild(o);
     });
     els.ccForm.value = 'text';
+    fillVoiceSelect(els.ccVoiceOp, 'marin');
+    fillVoiceSelect(els.ccVoiceAgent, 'cinder');
+    ccVPrev.op = 'marin'; ccVPrev.agent = 'cinder';
+    ccVLockOptions();
   }
 
   // 通話形態に合わせて、観察用の入力・ボタンと客の発言入力欄の表示を切り替える
@@ -8726,9 +9544,12 @@
     var obs = els.ccForm.value === 'observe';
     els.ccObserveOpts.hidden = !obs;
     els.ccObserveButtons.hidden = !obs;
+    var vf = els.ccForm.value === 'voice';
+    els.ccVoiceOpts.hidden = !vf;
     els.ccCallButtons.hidden = obs;
-    els.ccInputBlock.hidden = obs;
+    els.ccInputBlock.hidden = obs || vf; // 音声通話では、文字の入力欄と「無言で返す」は出さない
     ccRenderScenarioInfo();
+    ccVRender();
   }
   // 終話後（または履歴から表示中）の通話画面を、新しい設定に合わせてリセットする
   function ccDropShownCall() {
@@ -8745,6 +9566,7 @@
     ccDropShownCall();
     ccApplyFormUi();
     ccUpdateUi();
+    updateBadge();
   });
   els.ccBehavior.addEventListener('change', function () { if (!cc.active) ccRenderScenarioInfo(); });
   els.ccObsStart.addEventListener('click', ccObserveStart);
