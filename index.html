@@ -513,7 +513,7 @@
       <input type="password" id="voice-api-key" placeholder="音声用のOpenAI APIキーを入力" autocomplete="new-password" spellcheck="false">
       <button type="button" id="toggle-voice-key" class="secondary" aria-pressed="false">表示</button>
     </div>
-    <div class="hint">音声機能（GPT-Live）専用のキーです。空欄の場合、上のプロバイダが「OpenAI互換」でベースURLが OpenAI 公式（api.openai.com）なら、上のAPIキーを音声にも使います。Anthropic のキーは音声には使えないため、ここに OpenAI のキーを入力してください。資料説明を GPT-Live で行う場合は、上のAPIキーが空でも、このキーだけで説明文の生成と読み上げの両方ができます。</div>
+    <div class="hint">音声機能（GPT-Live）専用のキーです。空欄の場合、上のプロバイダが「OpenAI互換」でベースURLが OpenAI 公式（api.openai.com）なら、上のAPIキーを音声にも使います。Anthropic のキーは音声には使えないため、ここに OpenAI のキーを入力してください。上のAPIキーが空でも、デモモードをOFFにすれば、このキーだけで文字の機能（テキスト会話・コールセンターなど）も使えます。</div>
 
     <label for="voice-model">音声モデル</label>
     <input type="text" id="voice-model" placeholder="例: gpt-live-1.1" autocomplete="off" spellcheck="false">
@@ -1470,10 +1470,12 @@
     } catch (e) { return ''; }
   }
 
-  // 資料説明を GPT-Live で行うとき、テキスト用APIキーが空なら、説明文・回答文の生成にも音声用 OpenAI キーを使う。
+  // テキスト用APIキーが空でも、次の場合は文字の応答の生成にも音声用 OpenAI キーを使う。
+  //  ・デモモードを明示的にOFFにしている（全モード） ・資料説明を GPT-Live で行う（デモ未指定でも）
   // 独自のベースURLを設定している場合は、利用者が選んだ接続先を変えないよう対象外にする。
-  function docUsesVoiceKey(s) {
-    if (app.mode !== 'doc' || docEngine() !== 'live' || s.demo === true || s.apiKey || !s.voiceKey) return false;
+  function textUsesVoiceKey(s) {
+    if (s.demo === true || s.apiKey || !s.voiceKey) return false;
+    if (s.demo !== false && !(app.mode === 'doc' && docEngine() === 'live')) return false;
     return s.provider !== 'openai' || liveKey({ provider: 'openai', apiKey: s.voiceKey, baseUrl: s.baseUrl }) !== '';
   }
 
@@ -1517,8 +1519,8 @@
       var info = voiceBadgeInfo();
       els.badge.textContent = info.text;
       if (info.cls) els.badge.classList.add(info.cls);
-    } else if (docUsesVoiceKey(s)) {
-      els.badge.textContent = 'APIモード: 説明文も OpenAI で生成（音声用キーを使用 / ' + PROVIDERS.openai.model + '）';
+    } else if (textUsesVoiceKey(s)) {
+      els.badge.textContent = 'APIモード: ' + (app.mode === 'doc' ? '説明文も OpenAI で生成' : 'OpenAI') + '（音声用キーを使用 / ' + PROVIDERS.openai.model + '）';
       els.badge.classList.add('api');
     } else if (isDemo(s)) {
       els.badge.textContent = 'デモモード（APIは呼び出しません）';
@@ -1544,7 +1546,8 @@
     var vk = liveKey({ voiceKey: ownVk, provider: els.provider.value, apiKey: tk, baseUrl: els.baseUrl.value.trim() || PROVIDERS.openai.baseUrl });
     var tDemo = s.demo === null ? !tk : s.demo;
     var vDemo = s.demo === null ? !vk : s.demo;
-    var tReal = !tk ? 'APIモード（APIキー未設定。開始時にキーの設定を求めます）' : 'APIモード（' + PROVIDERS[els.provider.value === 'openai' ? 'openai' : 'anthropic'].label + ' に接続）';
+    var tVoice = textUsesVoiceKey({ demo: s.demo, apiKey: tk, voiceKey: ownVk, provider: els.provider.value, baseUrl: els.baseUrl.value.trim() || PROVIDERS.openai.baseUrl });
+    var tReal = tVoice ? 'APIモード（音声用の OpenAI キーを使用 / ' + PROVIDERS.openai.model + '）' : !tk ? 'APIモード（APIキー未設定。開始時にキーの設定を求めます）' : 'APIモード（' + PROVIDERS[els.provider.value === 'openai' ? 'openai' : 'anthropic'].label + ' に接続）';
     var vReal = !vk ? '音声APIモード（音声用キー未設定。開始時にキーの設定を求めます）' : '音声APIモード（GPT-Live に接続' + (ownVk ? '' : '。テキスト会話用の OpenAI キーを使用') + '）';
     els.demoStatusText.textContent = 'テキスト会話: ' + (tDemo ? 'デモモード（APIを呼び出しません）' : tReal);
     els.demoStatusVoice.textContent = '音声対話・AI同士の音声議論: ' + (vDemo ? '音声デモモード（APIもマイクも使いません）' : vReal);
@@ -1669,14 +1672,13 @@
   // 会話開始時点の接続設定を取り出す
   function getRunConfig() {
     var s = loadSettings();
-    if (docUsesVoiceKey(s)) {
+    if (textUsesVoiceKey(s)) {
       // 参加者別のモデル名は別プロバイダ用の可能性があるため使わない（fixedModel）
       return { demo: false, provider: 'openai', apiKey: s.voiceKey, model: PROVIDERS.openai.model, baseUrl: PROVIDERS.openai.baseUrl, fixedModel: true };
     }
     if (isDemo(s)) return { demo: true };
     if (!s.apiKey) {
-      return { error: 'APIキーを設定してください（「設定」の一番上の「APIキー」に入力して保存してください。APIを使わず画面の動きだけ試す場合はデモモードをONにします）' +
-        (s.voiceKey && app.mode === 'doc' && docEngine() !== 'live' ? '。音声用 OpenAI APIキーだけで使うには、「音声エンジン」で「GPT-Live」を選んでください' : '') };
+      return { error: 'APIキーを設定してください（「設定」の一番上の「APIキー」に入力して保存してください。APIを使わず画面の動きだけ試す場合はデモモードをONにします）' };
     }
     if (!s.model) return { error: 'モデル名を設定してください' };
     var cfg = { demo: false, provider: s.provider, apiKey: s.apiKey, model: s.model, baseUrl: '' };
@@ -2417,7 +2419,7 @@
         demoText: demoResponse(speaker, number, session.theme, session.mode, modText),
         delay: demoDelay(number),
         prompt: session.cfg.demo ? null : buildPrompt(session, idx),
-        model: speaker.model || session.cfg.model,
+        model: (!session.cfg.fixedModel && speaker.model) || session.cfg.model,
         maxTokens: 1024
       };
       showThinking(speaker.name);
